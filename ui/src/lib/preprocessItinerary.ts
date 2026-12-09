@@ -12,6 +12,23 @@ import type { RequestResult } from '@hey-api/client-fetch';
 export const isTransitLeg = (leg: Leg) => !!leg.displayName;
 export const isRelevantLeg = (leg: Leg) => leg.duration !== 0 || isTransitLeg(leg);
 
+export const selectTrip = (itinerary: Itinerary, tripId: string): Itinerary | undefined => {
+	// A trip lookup can return every service assigned to the same vehicle.
+	const leg =
+		itinerary.legs.length === 1
+			? itinerary.legs[0]
+			: itinerary.legs.find((leg) => leg.tripId === tripId);
+	if (!leg) return undefined;
+	return {
+		...itinerary,
+		startTime: leg.startTime,
+		endTime: leg.endTime,
+		duration: leg.duration,
+		transfers: 0,
+		legs: [{ ...leg, interlineWithPreviousLeg: false }]
+	};
+};
+
 export const joinInterlinedLegs = (legs: Leg[]): Leg[] => {
 	const joinedLegs: Leg[] = [];
 	for (let i = 0; i < legs.length; i++) {

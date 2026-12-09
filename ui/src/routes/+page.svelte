@@ -44,7 +44,13 @@
 	import ItineraryGeoJson from '$lib/map/itineraries/ItineraryGeoJSON.svelte';
 	import * as maplibregl from 'maplibre-gl';
 	import { browser } from '$app/environment';
-	import { getUrlArray, onClickStop, onClickTrip, pushStateWithQueryString } from '$lib/utils';
+	import {
+		getUrlArray,
+		loadTrip,
+		onClickStop,
+		onClickTrip,
+		pushStateWithQueryString
+	} from '$lib/utils';
 	import Debug from '$lib/Debug.svelte';
 	import Marker from '$lib/map/Marker.svelte';
 	import Popup from '$lib/map/Popup.svelte';
@@ -221,7 +227,6 @@
 				selectedItinerary: itinerary,
 				scrollY: undefined,
 				selectedStop: replace ? undefined : page.state.selectedStop,
-				tripId: replace ? undefined : page.state.tripId,
 				activeTab: 'connections'
 			},
 			replace
@@ -327,7 +332,6 @@
 			{
 				selectedItinerary: itinerary,
 				selectedStop: replace ? undefined : page.state.selectedStop,
-				tripId: replace ? undefined : page.state.tripId,
 				activeTab: 'connections'
 			},
 			replace
@@ -782,13 +786,22 @@
 	);
 
 	const refreshSelectedItinerary = async () => {
+		const tripId = page.state.tripId;
 		const itineraryId = page.state.selectedItinerary?.id;
-		if (!itineraryId || refreshingItinerary) {
+		if (refreshingItinerary) {
 			return;
 		}
 
 		refreshingItinerary = true;
 		try {
+			if (tripId) {
+				const refreshed = await loadTrip(tripId);
+				if (refreshed && page.state.tripId === tripId && page.state.selectedItinerary) {
+					replaceState('', { ...page.state, selectedItinerary: refreshed });
+				}
+				return;
+			}
+			if (!itineraryId) return;
 			const { data: refreshed, error } = await refreshItinerary({
 				query: {
 					itineraryId,
@@ -807,7 +820,7 @@
 				alert(String((error as Record<string, unknown>).error?.toString() ?? error));
 				return;
 			}
-			if (refreshed && page.state.selectedItinerary?.id === itineraryId) {
+			if (refreshed && !page.state.tripId && page.state.selectedItinerary?.id === itineraryId) {
 				updateItinerary(refreshed, from, to);
 				replaceState('', {
 					...page.state,
@@ -1257,7 +1270,8 @@
 							size="icon"
 							title={t.refreshItinerary}
 							aria-label={t.refreshItinerary}
-							disabled={refreshingItinerary || !page.state.selectedItinerary.id}
+							disabled={refreshingItinerary ||
+								(!page.state.tripId && !page.state.selectedItinerary.id)}
 							onclick={refreshSelectedItinerary}
 						>
 							<RefreshCw class={refreshingItinerary ? 'animate-spin' : ''} />

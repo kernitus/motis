@@ -4,8 +4,8 @@ import { browser } from '$app/environment';
 import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
 import { trip } from '@motis-project/motis-client';
-import { joinInterlinedLegs } from './preprocessItinerary';
-import { language } from './i18n/translation';
+import { selectTrip } from './preprocessItinerary';
+import { language, t } from './i18n/translation';
 import { tick } from 'svelte';
 
 export function cn(...inputs: ClassValue[]) {
@@ -99,7 +99,7 @@ export const onClickStop = (
 	);
 };
 
-export const onClickTrip = async (tripId: string, replace: boolean = false) => {
+export const loadTrip = async (tripId: string) => {
 	const { data: itinerary, error } = await trip({
 		query: { tripId, joinInterlinedLegs: false, language: [language] }
 	});
@@ -108,7 +108,14 @@ export const onClickTrip = async (tripId: string, replace: boolean = false) => {
 		alert(String((error as Record<string, unknown>).error?.toString() ?? error));
 		return;
 	}
-	itinerary!.legs = joinInterlinedLegs(itinerary!.legs);
+	const selected = itinerary && selectTrip(itinerary, tripId);
+	if (!selected) alert(t.noItinerariesFound);
+	return selected;
+};
+
+export const onClickTrip = async (tripId: string, replace: boolean = false) => {
+	const itinerary = await loadTrip(tripId);
+	if (!itinerary) return;
 	pushStateWithQueryString(
 		{ tripId },
 		{
