@@ -29,6 +29,7 @@
 #include "motis/place.h"
 #include "motis/server.h"
 #include "motis/tag_lookup.h"
+#include "motis/vehicle_positions.h"
 #include "motis/timetable/clasz_to_mode.h"
 #include "motis/timetable/modes_to_clasz_mask.h"
 #include "motis/timetable/time_conv.h"
@@ -588,6 +589,11 @@ api::stoptimes_response stop_times::operator()(
                 .place_ = bwd_compat_lvl_adjust(std::move(place), api_version),
                 .mode_ = to_mode(s.get_clasz(ev_type), api_version),
                 .realTime_ = s.has_rt_data(ev_type),
+                .vehiclePosition_ =
+                    annotation_rtt != nullptr && !run_cancelled &&
+                            rt->vehicle_positions_ != nullptr
+                        ? rt->vehicle_positions_->find(trip_id)
+                        : std::nullopt,
                 .headsign_ = std::string{s.direction(lang, ev_type)},
                 .tripFrom_ = bwd_compat_lvl_adjust(
                     to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,

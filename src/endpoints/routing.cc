@@ -1288,7 +1288,9 @@ api::plan_response routing::route(api::plan_params const& query,
                         static_cast<std::size_t>(query.numLegAlternatives_),
                         query.arriveBy_}}
                   : alternatives_context{},
-              &fares_time, one_to_many_view{&otm_searches});
+              &fares_time, one_to_many_view{&otm_searches},
+              annotation_rtt != nullptr ? rt->vehicle_positions_.get()
+                                        : nullptr);
         });
 
     return {

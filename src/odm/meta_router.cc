@@ -526,7 +526,9 @@ api::plan_response meta_router::run() {
                 query_.ignorePreTransitRentalReturnConstraints_,
                 query_.ignorePostTransitRentalReturnConstraints_,
                 query_.language_, /*set_itinerary_id_field=*/true, {}, nullptr,
-                one_to_many_view{&otm_searches});
+                one_to_many_view{&otm_searches},
+                annotation_rtt_ != nullptr ? rt_->vehicle_positions_.get()
+                                           : nullptr);
 
             if (response.legs_.front().mode_ == api::ModeEnum::RIDE_SHARING &&
                 response.legs_.size() == 1) {

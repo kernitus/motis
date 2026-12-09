@@ -16,6 +16,7 @@
 #include "motis/parse_location.h"
 #include "motis/server.h"
 #include "motis/tag_lookup.h"
+#include "motis/vehicle_positions.h"
 
 namespace n = nigiri;
 
@@ -44,7 +45,7 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
   auto blocked = osr::bitvec<osr::node_idx_t>{};
   auto gbfs_rd = gbfs::gbfs_routing_data{};
 
-  return journey_to_response(
+  auto response = journey_to_response(
       w_, l_, pl_, tt_, tags_, nullptr, nullptr, rtt, matches_, nullptr,
       shapes_, gbfs_rd, ae_, tz_,
       {.legs_ = {n::routing::journey::leg{
@@ -65,7 +66,12 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
       api::ElevationCostsEnum::NONE, query.joinInterlinedLegs_, true,
       query.detailedLegs_, false, query.withScheduledSkippedStops_,
       config_.timetable_.value().max_matching_distance_, kMaxMatchingDistance,
-      api_version, false, false, query.language_);
+      api_version, false, false, query.language_, true, {}, nullptr, {},
+      rt->vehicle_positions_.get());
+  if (!fr.is_cancelled() && rt->vehicle_positions_ != nullptr) {
+    response.vehiclePosition_ = rt->vehicle_positions_->find(query.tripId_);
+  }
+  return response;
 }
 
 }  // namespace motis::ep

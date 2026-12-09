@@ -34,6 +34,7 @@
 #include "motis/rt/auser.h"
 #include "motis/rt/rt_metrics.h"
 #include "motis/tag_lookup.h"
+#include "motis/vehicle_positions.h"
 
 namespace n = nigiri;
 namespace asio = boost::asio;
@@ -134,8 +135,26 @@ endpoints_t make_endpoints(config const& c, data& d) {
   return endpoints;
 }
 
+n::rt::statistics apply_gtfsrt(data const& d,
+                               n::rt_timetable& rtt,
+                               vehicle_position_updates& positions,
+                               gtfs_rt_endpoint const& ep,
+                               std::string_view const body,
+                               std::optional<date::sys_seconds> const now) {
+  auto message = transit_realtime::FeedMessage{};
+  auto const stats = n::rt::gtfsrt_update_buf(
+      *d.tt_, rtt, ep.src_, ep.tag_, body, message, false, ep.feed_id_);
+  if (!stats.parser_error_ && !stats.no_header_) {
+    positions.apply(ep.src_, ep.feed_id_, message, now);
+  }
+  return stats;
+}
+
 // Applies the dumped rt bodies (dump_rt/) of all endpoints synchronously.
-void apply_canned(data& d, endpoints_t const& endpoints, n::rt_timetable& rtt) {
+void apply_canned(data& d,
+                  endpoints_t const& endpoints,
+                  n::rt_timetable& rtt,
+                  vehicle_position_updates& positions) {
   fmt::println("WARNING: READING CANNED RT");
 
   auto const stats = utl::to_vec(endpoints, [&](auto&& ep) -> stats_t {
@@ -146,8 +165,7 @@ void apply_canned(data& d, endpoints_t const& endpoints, n::rt_timetable& rtt) {
             auto const path = get_dump_path(g);
             auto const body = utl::read_file(path.c_str());
             if (body.has_value()) {
-              return n::rt::gtfsrt_update_buf(*d.tt_, rtt, g.src_, g.tag_,
-                                              *body, false, g.feed_id_);
+              return apply_gtfsrt(d, rtt, positions, g, *body, std::nullopt);
             } else {
               return n::rt::statistics{.parser_error_ = true};
             }
@@ -188,7 +206,8 @@ void apply_canned(data& d, endpoints_t const& endpoints, n::rt_timetable& rtt) {
 awaitable<void> update_rt(config const& c,
                           data& d,
                           bool const dump_rt,
-                          endpoints_t const& endpoints) {
+                          endpoints_t const& endpoints,
+                          vehicle_position_updates& positions) {
   auto executor = co_await asio::this_coro::executor;
   // Create new real-time timetable.
   auto const today = std::chrono::time_point_cast<date::days>(
@@ -202,7 +221,7 @@ awaitable<void> update_rt(config const& c,
   auto const timeout = std::chrono::seconds{c.timetable_->http_timeout_};
 
   if (c.timetable_->canned_rt_) {
-    apply_canned(d, endpoints, *rtt);
+    apply_canned(d, endpoints, *rtt, positions);
   } else if (!endpoints.empty()) {
     auto awaitables = utl::to_vec(
         endpoints,
@@ -226,9 +245,10 @@ awaitable<void> update_rt(config const& c,
                               std::ofstream{get_dump_path(g)}.write(
                                   body.c_str(), static_cast<long>(body.size()));
                             }
-                            ret = n::rt::gtfsrt_update_buf(*d.tt_, *rtt, g.src_,
-                                                           g.tag_, body, false,
-                                                           g.feed_id_);
+                            ret = apply_gtfsrt(
+                                d, *rtt, positions, g, body,
+                                date::floor<std::chrono::seconds>(
+                                    std::chrono::system_clock::now()));
                           } catch (std::exception const& e) {
                             g.metrics_.updates_error_.Increment();
                             n::log(n::log_lvl::error, "motis.rt",
@@ -342,8 +362,15 @@ awaitable<void> update_rt(config const& c,
 
   // Update real-time timetable shared pointer.
   auto railviz_rt = std::make_unique<railviz_rt_index>(*d.tt_, *rtt);
-  auto new_rt = std::make_shared<rt>(std::move(rtt), std::move(elevators),
-                                     std::move(railviz_rt));
+  auto const now =
+      c.timetable_->canned_rt_
+          ? std::optional<date::sys_seconds>{}
+          : std::optional{date::floor<std::chrono::seconds>(
+                std::chrono::system_clock::now())};
+  auto vehicle_positions = positions.snapshot(*d.tt_, *rtt, *d.tags_, now);
+  auto new_rt = std::make_shared<rt>(
+      std::move(rtt), std::move(elevators), std::move(railviz_rt),
+      std::move(vehicle_positions));
   std::atomic_store(&d.rt_, std::move(new_rt));
 
   d.metrics_->last_update_rt_.SetToCurrentTime();
@@ -355,12 +382,16 @@ void apply_canned_rt_update(config const& c,
   auto const endpoints = make_endpoints(c, d);
   auto rtt = std::make_unique<n::rt_timetable>(
       n::rt::create_rt_timetable(*d.tt_, day));
-  apply_canned(d, endpoints, *rtt);
+  auto positions = vehicle_position_updates{};
+  apply_canned(d, endpoints, *rtt, positions);
   d.metrics_->gpu_rt_timetable_.Set(finalize_rtt(*d.tt_, *rtt) ? 1.0 : 0.0);
 
   auto railviz_rt = std::make_unique<railviz_rt_index>(*d.tt_, *rtt);
-  auto new_rt = std::make_shared<rt>(std::move(rtt), std::move(d.rt_->e_),
-                                     std::move(railviz_rt));
+  auto vehicle_positions =
+      positions.snapshot(*d.tt_, *rtt, *d.tags_, std::nullopt);
+  auto new_rt = std::make_shared<rt>(
+      std::move(rtt), std::move(d.rt_->e_), std::move(railviz_rt),
+      std::move(vehicle_positions));
   std::atomic_store(&d.rt_, std::move(new_rt));
 }
 
@@ -376,10 +407,13 @@ void run_rt_update(boost::asio::io_context& ioc, config const& c, data& d) {
         auto executor = co_await asio::this_coro::executor;
 
         auto const endpoints = make_endpoints(c, d);
+        auto positions = vehicle_position_updates{};
 
         co_await repeat(std::chrono::seconds{c.timetable_->update_interval_},
                         "rt update",
-                        [&] { return update_rt(c, d, dump_rt, endpoints); });
+                        [&] {
+                          return update_rt(c, d, dump_rt, endpoints, positions);
+                        });
       },
       boost::asio::detached);
 }

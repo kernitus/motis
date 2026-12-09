@@ -103,8 +103,12 @@ rt::rt() = default;
 
 rt::rt(ptr<nigiri::rt_timetable>&& rtt,
        ptr<elevators>&& e,
-       ptr<railviz_rt_index>&& railviz)
-    : rtt_{std::move(rtt)}, railviz_rt_{std::move(railviz)}, e_{std::move(e)} {}
+       ptr<railviz_rt_index>&& railviz,
+       std::shared_ptr<vehicle_position_index const> vehicle_positions)
+    : rtt_{std::move(rtt)},
+      railviz_rt_{std::move(railviz)},
+      e_{std::move(e)},
+      vehicle_positions_{std::move(vehicle_positions)} {}
 
 rt::~rt() = default;
 

@@ -855,6 +855,53 @@ export const ReachableSchema = {
     }
 } as const;
 
+export const VehiclePositionSchema = {
+    description: 'An observed vehicle position for this trip instance from the GTFS Realtime vehicle feed.',
+    type: 'object',
+    required: ['lat', 'lon', 'observedAt'],
+    properties: {
+        lat: {
+            type: 'number',
+            format: 'double',
+            minimum: -90,
+            maximum: 90
+        },
+        lon: {
+            type: 'number',
+            format: 'double',
+            minimum: -180,
+            maximum: 180
+        },
+        observedAt: {
+            description: 'The time at which the position was measured.',
+            type: 'string',
+            format: 'date-time'
+        },
+        stopId: {
+            description: 'Feed-scoped ID of the stop referenced by the vehicle report.',
+            type: 'string'
+        },
+        stopName: {
+            description: 'The name of the referenced stop, which may be ahead of the vehicle.',
+            type: 'string'
+        },
+        stopSequence: {
+            description: 'Stop sequence number from the vehicle report.',
+            type: 'integer',
+            format: 'int64'
+        },
+        status: {
+            description: 'Vehicle status relative to the reported stop sequence.',
+            type: 'string',
+            enum: ['INCOMING_AT', 'STOPPED_AT', 'IN_TRANSIT_TO']
+        },
+        nearbyStopName: {
+            description: 'Name of the closest stop on the trip within 150 metres of the observed position.',
+            type: 'string'
+        }
+    }
+} as const;
+
 export const StopTimeSchema = {
     description: 'departure or arrival event at a stop',
     type: 'object',
@@ -871,6 +918,9 @@ export const StopTimeSchema = {
         realTime: {
             description: 'Whether there is real-time data for this arrival/departure (i.e. `place.arrivalTimestampReason`/`place.departureTimestampReason` is neither `NO_RT_DATA` nor `INCONSISTENT_RT`)',
             type: 'boolean'
+        },
+        vehiclePosition: {
+            '$ref': '#/components/schemas/VehiclePosition'
         },
         headsign: {
             description: `The headsign of the bus or train being used.
@@ -1709,6 +1759,9 @@ export const LegSchema = {
         to: {
             '$ref': '#/components/schemas/Place'
         },
+        vehiclePosition: {
+            '$ref': '#/components/schemas/VehiclePosition'
+        },
         duration: {
             description: `Leg duration in seconds
 
@@ -2260,6 +2313,10 @@ Pass it as \`itineraryId\` to \`refresh-itinerary\` endpoint for reconstruction 
             items: {
                 '$ref': '#/components/schemas/Leg'
             }
+        },
+        vehiclePosition: {
+            description: 'The observation for the tripId requested from `/api/v6/trip`, even when the response joins several trips made by one vehicle. For a planned journey, observations are on individual legs.',
+            '$ref': '#/components/schemas/VehiclePosition'
         },
         fareTransfers: {
             description: 'Fare information',

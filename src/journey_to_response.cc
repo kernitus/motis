@@ -46,6 +46,7 @@
 #include "motis/place.h"
 #include "motis/polyline.h"
 #include "motis/tag_lookup.h"
+#include "motis/vehicle_positions.h"
 #include "motis/timetable/clasz_to_mode.h"
 #include "motis/timetable/time_conv.h"
 #include "motis/to_alert.h"
@@ -318,7 +319,8 @@ api::Itinerary journey_to_response(
     bool const set_itinerary_id_field,
     alternatives_context const& alternatives,
     std::chrono::nanoseconds* fares_time,
-    one_to_many_view const states) {
+    one_to_many_view const states,
+    vehicle_position_index const* vehicle_positions) {
   auto const itinerary_start_time = j_in.legs_.front().dep_time_;
   auto const itinerary_end_time = j_in.legs_.back().arr_time_;
   auto j = j_in;
@@ -495,7 +497,7 @@ api::Itinerary journey_to_response(
                      timetable_max_matching_distance, max_matching_distance,
                      api_version, ignore_start_rental_return_constraints,
                      ignore_dest_rental_return_constraints, lang, false, {},
-                     nullptr, alt_states)
+                     nullptr, alt_states, vehicle_positions)
               .legs_;
         });
       };
@@ -697,6 +699,10 @@ api::Itinerary journey_to_response(
 
                 .ticketUrls_ = get_ticketing_urls(tt, fr.id().src_, tags,
                                                   enter_stop, exit_stop)});
+
+            if (vehicle_positions != nullptr && !leg.cancelled_.value_or(false)) {
+              leg.vehiclePosition_ = vehicle_positions->find(*leg.tripId_);
+            }
 
             auto const attributes =
                 tt.attribute_combinations_[enter_stop.get_attribute_combination(

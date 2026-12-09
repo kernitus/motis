@@ -804,7 +804,7 @@ api::Itinerary reconstruct_itinerary(
                stop_times_ep.config_.timetable_.value().max_matching_distance_,
                flm.max_matching_distance_, 6U, false, false, lang,
                /*set_itinerary_id_field=*/false, alternatives, nullptr,
-               one_to_many_view{&otm_searches})
+               one_to_many_view{&otm_searches}, rt.vehicle_positions_.get())
         .legs_;
   };
 

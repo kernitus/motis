@@ -54,6 +54,7 @@ namespace motis {
 
 struct tiles_data;
 struct rt;
+struct vehicle_position_index;
 struct tag_lookup;
 struct config;
 struct railviz_static_index;

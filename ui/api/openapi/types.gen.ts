@@ -733,6 +733,43 @@ export type Reachable = {
 };
 
 /**
+ * An observed vehicle position for this trip instance from the GTFS Realtime vehicle feed.
+ */
+export type VehiclePosition = {
+    lat: number;
+    lon: number;
+    /**
+     * The time at which the position was measured.
+     */
+    observedAt: string;
+    /**
+     * Feed-scoped ID of the stop referenced by the vehicle report.
+     */
+    stopId?: string;
+    /**
+     * The name of the referenced stop, which may be ahead of the vehicle.
+     */
+    stopName?: string;
+    /**
+     * Stop sequence number from the vehicle report.
+     */
+    stopSequence?: number;
+    /**
+     * Vehicle status relative to the reported stop sequence.
+     */
+    status?: 'INCOMING_AT' | 'STOPPED_AT' | 'IN_TRANSIT_TO';
+    /**
+     * Name of the closest stop on the trip within 150 metres of the observed position.
+     */
+    nearbyStopName?: string;
+};
+
+/**
+ * Vehicle status relative to the reported stop sequence.
+ */
+export type status = 'INCOMING_AT' | 'STOPPED_AT' | 'IN_TRANSIT_TO';
+
+/**
  * departure or arrival event at a stop
  */
 export type StopTime = {
@@ -748,6 +785,7 @@ export type StopTime = {
      * Whether there is real-time data for this arrival/departure (i.e. `place.arrivalTimestampReason`/`place.departureTimestampReason` is neither `NO_RT_DATA` nor `INCONSISTENT_RT`)
      */
     realTime: boolean;
+    vehiclePosition?: VehiclePosition;
     /**
      * The headsign of the bus or train being used.
      * For non-transit legs, null
@@ -1387,6 +1425,7 @@ export type Leg = {
     mode: Mode;
     from: Place;
     to: Place;
+    vehiclePosition?: VehiclePosition;
     /**
      * Leg duration in seconds
      *
@@ -1794,6 +1833,10 @@ export type Itinerary = {
      * Journey legs
      */
     legs: Array<Leg>;
+    /**
+     * The observation for the tripId requested from `/api/v6/trip`, even when the response joins several trips made by one vehicle. For a planned journey, observations are on individual legs.
+     */
+    vehiclePosition?: VehiclePosition;
     /**
      * Fare information
      */

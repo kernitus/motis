@@ -59,11 +59,15 @@ struct gpu_search_pool {
 
 struct rt {
   rt();
-  rt(ptr<nigiri::rt_timetable>&&, ptr<elevators>&&, ptr<railviz_rt_index>&&);
+  rt(ptr<nigiri::rt_timetable>&&,
+     ptr<elevators>&&,
+     ptr<railviz_rt_index>&&,
+     std::shared_ptr<vehicle_position_index const> = nullptr);
   ~rt();
   ptr<nigiri::rt_timetable> rtt_;
   ptr<railviz_rt_index> railviz_rt_;
   ptr<elevators> e_;
+  std::shared_ptr<vehicle_position_index const> vehicle_positions_;
 };
 
 struct data {

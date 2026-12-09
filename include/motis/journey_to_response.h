@@ -87,6 +87,7 @@ api::Itinerary journey_to_response(
     bool const set_itinerary_id_field = true,
     alternatives_context const& alternatives = {},
     std::chrono::nanoseconds* fares_time = nullptr,
-    one_to_many_view states = {});
+    one_to_many_view states = {},
+    vehicle_position_index const* vehicle_positions = nullptr);
 
 }  // namespace motis
