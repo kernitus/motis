@@ -67,6 +67,47 @@ service_id,date,exception_type
 day,20241215,1
 )";
 
+constexpr auto const kDatelineTimetable = R"(
+# agency.txt
+agency_id,agency_name,agency_url,agency_timezone
+coach,Båy-Bus,https://bus.example,Etc/UTC
+ferry,Coastal Ferry,https://ferry.example,Etc/UTC
+rail,Through Rail,https://rail.example,Etc/UTC
+
+# stops.txt
+stop_id,stop_name,stop_lat,stop_lon
+D,Dock,10,-179.999
+E,East,10,-179.95
+F,Marina,10,179.999
+G,West,10,179.95
+
+# routes.txt
+route_id,agency_id,route_short_name,route_long_name,route_type
+bay,coach,B,,3
+coast,ferry,F,,4
+pass,rail,R,,2
+
+# trips.txt
+route_id,service_id,trip_id
+bay,day,bus
+coast,day,boat
+pass,day,train
+
+# stop_times.txt
+trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type
+bus,10:06:00,10:06:00,D,1,0,1
+bus,10:19:00,10:19:00,E,2,1,0
+boat,10:06:00,10:06:00,G,1,0,1
+boat,10:19:00,10:19:00,F,2,1,0
+train,10:07:00,10:07:00,E,1,0,1
+train,10:17:00,10:17:00,D,2,1,1
+train,10:25:00,10:25:00,G,3,1,0
+
+# calendar_dates.txt
+service_id,date,exception_type
+day,20241215,1
+)";
+
 std::vector<std::string> operators(api::Itinerary const& itin) {
   auto selected = std::vector<std::string>{};
   for (auto const& leg : itin.legs_) {
@@ -163,4 +204,70 @@ TEST(motis, plan_with_selected_operators) {
   EXPECT_THROW(plan(url), net::bad_request_exception);
   url.params().set("allowedAgencies", "");
   EXPECT_THROW(plan(url), net::bad_request_exception);
+}
+
+TEST(motis, operator_lookup) {
+  auto const path = "test/data_operator_lookup";
+  auto ec = std::error_code{};
+  std::filesystem::remove_all(path, ec);
+  auto const config = motis::config{
+      .timetable_ =
+          motis::config::timetable{
+              .first_day_ = "2024-12-15",
+              .num_days_ = 1,
+              .datasets_ = {{"test", {.path_ = kOperatorTimetable}},
+                            {"island", {.path_ = kDatelineTimetable}}}},
+      .street_routing_ = false};
+  import(config, path);
+  auto d = data{path, config};
+  auto const agencies = utl::init_from<ep::agencies>(d).value();
+  auto const ids = [&](char const* query) {
+    auto result = std::vector<std::string>{};
+    for (auto const& operator_ : agencies(query)) {
+      result.push_back(operator_.id_);
+    }
+    return result;
+  };
+
+  EXPECT_EQ(agencies("/api/v6/agencies").size(), 6U);
+  // Two operators run the same sequence of stops from the airport.
+  EXPECT_EQ(ids("/api/v6/agencies?fromPlace=test_A"),
+            (std::vector<std::string>{"test_local%2Ccity", "test_coach"}));
+  // The boarding and alighting stops straddle the antimeridian.
+  EXPECT_EQ(ids("/api/v6/agencies?toPlace=10,179.999,0"),
+            (std::vector<std::string>{"island_coach", "island_ferry"}));
+  EXPECT_EQ(ids("/api/v6/agencies?fromPlace=test_A&toPlace=island_D"),
+            (std::vector<std::string>{"island_coach", "test_local%2Ccity",
+                                      "island_ferry", "test_coach"}));
+  EXPECT_TRUE(agencies("/api/v6/agencies?fromPlace=0,0").empty());
+
+  EXPECT_EQ(ids("/api/v6/agencies?q=BAY%E2%80%91bus"),
+            (std::vector<std::string>{"island_coach"}));
+  EXPECT_EQ(ids("/api/v6/agencies?q=bay+bus"),
+            (std::vector<std::string>{"island_coach"}));
+  EXPECT_EQ(ids("/api/v6/agencies?q=coach"),
+            (std::vector<std::string>{"island_coach", "test_coach"}));
+  EXPECT_EQ(ids("/api/v6/agencies?q=coach&limit=1"),
+            (std::vector<std::string>{"island_coach"}));
+  EXPECT_TRUE(agencies("/api/v6/agencies?q=").empty());
+  EXPECT_TRUE(agencies("/api/v6/agencies?q=+%20").empty());
+
+  EXPECT_EQ(ids("/api/v6/agencies?ids=test_local%252Ccity,missing_rail,"
+                "test_coach,island_coach,island_coach"),
+            (std::vector<std::string>{"island_coach", "test_local%2Ccity",
+                                      "test_coach"}));
+  EXPECT_TRUE(agencies("/api/v6/agencies?ids=").empty());
+  EXPECT_THROW(agencies("/api/v6/agencies?fromPlace=91,0"),
+               net::bad_request_exception);
+  EXPECT_THROW(agencies("/api/v6/agencies?fromPlace=missing_A"),
+               net::bad_request_exception);
+  EXPECT_THROW(agencies("/api/v6/agencies?q=coach&limit=101"),
+               net::bad_request_exception);
+  EXPECT_THROW(agencies("/api/v6/agencies?q=coach&limit=5extra"),
+               net::bad_request_exception);
+  EXPECT_THROW(agencies("/api/v6/agencies?q=coach&limit=100000000000000000000"),
+               net::bad_request_exception);
+  EXPECT_THROW(agencies("/api/v6/agencies?q=%FF"), net::bad_request_exception);
+  EXPECT_THROW(agencies("/api/v6/agencies?q=rail&fromPlace=test_A"),
+               net::bad_request_exception);
 }

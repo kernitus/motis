@@ -152,6 +152,28 @@ std::optional<std::string> tag_lookup::agency_id(n::timetable const& tt,
                      encode(tt.strings_.get(p.id_)));
 }
 
+std::span<n::provider_idx_t const> tag_lookup::find_agencies(
+    n::timetable const& tt, std::string_view const id) const {
+  auto const [tag, agency] = split_tag_id(id);
+  auto const tag_encoded = boost::urls::make_pct_string_view(tag);
+  auto const agency_encoded = boost::urls::make_pct_string_view(agency);
+  if (!id.contains('_') || !tag_encoded || !agency_encoded) {
+    return {};
+  }
+  auto const src = get_src(tag_encoded->decode());
+  auto const agency_idx = tt.strings_.find(agency_encoded->decode());
+  if (src == n::source_idx_t::invalid() || !agency_idx.has_value()) {
+    return {};
+  }
+  auto const matches = std::ranges::equal_range(
+      tt.provider_id_to_idx_, std::tuple{src, *agency_idx}, {},
+      [&](n::provider_idx_t const i) {
+        auto const& p = tt.providers_[i];
+        return std::tuple{p.src_, p.id_};
+      });
+  return {matches.begin(), matches.end()};
+}
+
 std::vector<n::provider_idx_t> tag_lookup::resolve_agencies(
     n::timetable const& tt,
     std::optional<std::vector<std::string>> const& ids) const {
@@ -162,23 +184,7 @@ std::vector<n::provider_idx_t> tag_lookup::resolve_agencies(
   utl::verify<net::bad_request_exception>(
       !ids->empty(), "allowedAgencies must contain an operator ID");
   for (auto const& id : *ids) {
-    auto const [tag, agency] = split_tag_id(id);
-    auto const tag_encoded = boost::urls::make_pct_string_view(tag);
-    auto const agency_encoded = boost::urls::make_pct_string_view(agency);
-    utl::verify<net::bad_request_exception>(
-        id.contains('_') && tag_encoded && agency_encoded,
-        "invalid operator ID {:?}", id);
-    auto const src = get_src(tag_encoded->decode());
-    auto const agency_idx = tt.strings_.find(agency_encoded->decode());
-    utl::verify<net::bad_request_exception>(
-        src != n::source_idx_t::invalid() && agency_idx.has_value(),
-        "unknown operator ID {:?}", id);
-    auto const matches = std::ranges::equal_range(
-        tt.provider_id_to_idx_, std::tuple{src, *agency_idx}, {},
-        [&](n::provider_idx_t const i) {
-          auto const& p = tt.providers_[i];
-          return std::tuple{p.src_, p.id_};
-        });
+    auto const matches = find_agencies(tt, id);
     utl::verify<net::bad_request_exception>(!matches.empty(),
                                             "unknown operator ID {:?}", id);
     result.insert(end(result), matches.begin(), matches.end());

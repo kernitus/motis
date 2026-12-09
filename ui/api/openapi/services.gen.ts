@@ -7,6 +7,10 @@ export const client = createClient(createConfig());
 
 /**
  * Lists the operators in the loaded timetable.
+ * Without a lookup parameter this returns the full catalogue. Supply
+ * one or both journey endpoints, a search term, or a list of IDs.
+ * These lookup modes are mutually exclusive.
+ *
  */
 export const agencies = <ThrowOnError extends boolean = false>(options?: Options<AgenciesData, ThrowOnError>) => {
     return (options?.client ?? client).get<AgenciesResponse, AgenciesError, ThrowOnError>({

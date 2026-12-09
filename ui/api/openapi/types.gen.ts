@@ -2283,15 +2283,35 @@ export type HealthResponse = {
 export type AgenciesData = {
     query?: {
         /**
+         * A feed-scoped stop ID or latitude, longitude and optional level. Include operators with scheduled services within 800 metres of this place.
+         */
+        fromPlace?: string;
+        /**
+         * Return the names for these feed-scoped operator IDs. Unknown IDs are omitted.
+         */
+        ids?: Array<(string)>;
+        /**
          * Language tags for translated operator names.
          */
         language?: Array<(string)>;
+        /**
+         * Maximum results for a text search.
+         */
+        limit?: number;
+        /**
+         * Search operator names and IDs across all feeds. Ignores case, accents, spaces and hyphens. An empty term returns no operators. The term is limited to 256 UTF-8 bytes.
+         */
+        q?: string;
+        /**
+         * A feed-scoped stop ID or latitude, longitude and optional level. Include operators with scheduled services within 800 metres of this place.
+         */
+        toPlace?: string;
     };
 };
 
 export type AgenciesResponse = (Array<Agency>);
 
-export type AgenciesError = unknown;
+export type AgenciesError = (Error);
 
 export type PlanData = {
     query: {

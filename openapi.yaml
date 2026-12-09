@@ -41,8 +41,44 @@ paths:
       tags:
         - timetable
       summary: Lists the operators in the loaded timetable.
+      description: |
+        Without a lookup parameter this returns the full catalogue. Supply
+        one or both journey endpoints, a search term, or a list of IDs.
+        These lookup modes are mutually exclusive.
       operationId: agencies
       parameters:
+        - name: fromPlace
+          in: query
+          description: A feed-scoped stop ID or latitude, longitude and optional level. Include operators with scheduled services within 800 metres of this place.
+          schema:
+            type: string
+        - name: toPlace
+          in: query
+          description: A feed-scoped stop ID or latitude, longitude and optional level. Include operators with scheduled services within 800 metres of this place.
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: Search operator names and IDs across all feeds. Ignores case, accents, spaces and hyphens. An empty term returns no operators. The term is limited to 256 UTF-8 bytes.
+          schema:
+            type: string
+            maxLength: 256
+        - name: limit
+          in: query
+          description: Maximum results for a text search.
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+        - name: ids
+          in: query
+          description: Return the names for these feed-scoped operator IDs. Unknown IDs are omitted.
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
         - name: language
           in: query
           required: false
@@ -53,6 +89,12 @@ paths:
               type: string
           explode: false
       responses:
+        '400':
+          description: Invalid lookup parameters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Operators sorted by name and ID
           content:

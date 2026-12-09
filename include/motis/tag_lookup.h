@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +37,8 @@ struct tag_lookup {
   std::string route_id(nigiri::rt::run_stop, nigiri::event_type) const;
   std::optional<std::string> agency_id(nigiri::timetable const&,
                                        nigiri::provider const&) const;
+  std::span<nigiri::provider_idx_t const> find_agencies(
+      nigiri::timetable const&, std::string_view) const;
   std::vector<nigiri::provider_idx_t> resolve_agencies(
       nigiri::timetable const&,
       std::optional<std::vector<std::string>> const&) const;
