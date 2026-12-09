@@ -5,10 +5,10 @@
 	import { createTripIcon } from '$lib/map/createTripIcon';
 	import * as maplibregl from 'maplibre-gl';
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import { formatTime } from './toDateTime';
+	import { formatOffset, offsetTextClass } from './timeOffset';
+	import { formatOffsetWithUnit, formatTime } from './toDateTime';
 	import { onClickTrip } from './utils';
-	import { getDelayColor, rgbToHex } from './Color';
-	import type { MetaData } from './types';
+	import type { MetaData, TripEvent } from './types';
 	import Control from './map/Control.svelte';
 	import { client } from '@motis-project/motis-client';
 	import type { PickingInfo } from '@deck.gl/core';
@@ -65,16 +65,17 @@
 	});
 
 	let activeHoverIndex: number | null = $state(null);
+	let hoverCoordinate: maplibregl.LngLatLike | undefined;
 	let clickRequested = -1;
 
 	const onHover = (info: PickingInfo) => {
-		activeHoverIndex = info.index;
-		if (info.picked && info.index !== -1 && metadata) {
-			createPopup(metadata, info.coordinate as maplibregl.LngLatLike);
-		} else {
+		if (!info.picked || info.index !== activeHoverIndex) {
 			metadata = undefined;
 			popup.remove();
 		}
+		activeHoverIndex = info.index;
+		hoverCoordinate = info.picked ? (info.coordinate as maplibregl.LngLatLike) : undefined;
+		if (hoverCoordinate && popup.isOpen()) popup.setLngLat(hoverCoordinate);
 	};
 	const onClick = (info: PickingInfo) => {
 		if (info.picked && info.index !== -1) {
@@ -87,21 +88,42 @@
 			}
 		}
 	};
+	const popupRow = ({ stopName, timeZone, time, scheduledTime, offsetMinutes }: TripEvent) => {
+		const row = document.createElement('div');
+		const shownTime = offsetMinutes === undefined ? scheduledTime : time;
+		const estimate = document.createElement('span');
+		estimate.textContent = formatTime(new Date(shownTime), timeZone);
+		row.append(estimate);
+
+		if (offsetMinutes) {
+			estimate.className = offsetTextClass(offsetMinutes);
+			const offset = document.createElement('span');
+			offset.textContent = ' ' + formatOffset(offsetMinutes);
+			offset.setAttribute('aria-hidden', 'true');
+			const description = document.createElement('span');
+			description.className = 'sr-only';
+			description.textContent = formatOffsetWithUnit(offsetMinutes);
+			estimate.append(offset, description);
+
+			const schedule = document.createElement('span');
+			schedule.className = 'line-through';
+			schedule.textContent = formatTime(new Date(scheduledTime), timeZone);
+			row.append(' ', schedule);
+		}
+
+		row.append(' ', stopName);
+		return row;
+	};
 	const createPopup = (trip: MetaData, hoverCoordinate: maplibregl.LngLatLike) => {
-		if (!trip || !map) return;
+		if (!map) return;
 
 		map.getCanvas().style.cursor = 'pointer';
-		const content = trip.realtime
-			? `<strong>${trip.displayName}</strong><br>
-			   <span style="color: ${rgbToHex(getDelayColor(trip.departureDelay, true))}">${formatTime(new Date(trip.departure), trip.tz)}</span>
-			   <span ${trip.departureDelay != 0 ? 'class="line-through"' : ''}>${formatTime(new Date(trip.scheduledDeparture), trip.tz)}</span> ${trip.from}<br>
-			   <span style="color: ${rgbToHex(getDelayColor(trip.arrivalDelay, true))}">${formatTime(new Date(trip.arrival), trip.tz)}</span>
-			   <span ${trip.arrivalDelay != 0 ? 'class="line-through"' : ''}>${formatTime(new Date(trip.scheduledArrival), trip.tz)}</span> ${trip.to}`
-			: `<strong>${trip.displayName}</strong><br>
-			   ${formatTime(new Date(trip.departure), trip.tz)} ${trip.from}<br>
-			   ${formatTime(new Date(trip.arrival), trip.tz)} ${trip.to}`;
-
-		popup.setLngLat(hoverCoordinate).setHTML(content).addTo(map);
+		const title = document.createElement('strong');
+		title.textContent = trip.displayName ?? '';
+		const content = document.createElement('div');
+		content.append(title, popupRow(trip.departure), popupRow(trip.arrival));
+		popup.setLngLat(hoverCoordinate).setDOMContent(content);
+		if (!popup.isOpen()) popup.addTo(map);
 	};
 
 	//ANIMATION
@@ -189,6 +211,9 @@
 			if (e.data.type == 'fetch-complete') {
 				status = e.data.status;
 				activeHoverIndex = -1;
+				hoverCoordinate = undefined;
+				metadata = undefined;
+				popup.remove();
 				isProcessing = false;
 			} else {
 				const { positions, angles, length, colors } = e.data;
@@ -196,7 +221,20 @@
 				DATA.angles = new Float32Array(angles.buffer);
 				DATA.colors = new Uint8Array(colors.buffer);
 				DATA.length = length;
-				metadata = e.data.metadata;
+				if (e.data.metadataIndex === activeHoverIndex) {
+					const trip: MetaData | undefined = e.data.metadata;
+					if (
+						trip &&
+						hoverCoordinate &&
+						(!popup.isOpen() ||
+							trip.id !== metadata?.id ||
+							trip.departure.time !== metadata.departure.time ||
+							trip.arrival.time !== metadata.arrival.time)
+					) {
+						createPopup(trip, hoverCoordinate);
+					}
+					metadata = trip;
+				}
 				if (clickRequested != -1 && e.data.metadataIndex == clickRequested && metadata) {
 					onClickTrip(metadata.id);
 					clickRequested = -1;

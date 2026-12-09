@@ -1,10 +1,17 @@
 /// <reference lib="webworker" />trips
 import polyline from '@mapbox/polyline';
-import { client, trips, type Mode, type TripSegment } from '@motis-project/motis-client';
+import {
+	client,
+	trips,
+	type Mode,
+	type TimestampReason,
+	type TripSegment
+} from '@motis-project/motis-client';
 import type { Trip, TransferData, MetaData } from './types';
 import type { QuerySerializerOptions } from '@hey-api/client-fetch';
 import { getDelayColor, hexToRgb } from './Color';
 import { getModeStyle, getColor } from './modeStyle';
+import { isRealtime, minuteOffset } from './timeOffset';
 
 //MATH
 const R = 6371;
@@ -47,115 +54,77 @@ const getSpacialData = (
 //PROCESSING
 let status: number;
 const tripsMap = new Map<string, Trip>();
-const metaDataMap = new Map<string, MetaData>();
-let metadata: MetaData[] = [];
+type Segment = Pick<Trip, 'path' | 'timestamps' | 'headings'> & { metadata: MetaData };
+
 const fetchData = async (query: Parameters<typeof trips>[0]) => {
 	const { data, response } = await trips(query);
 	status = response.status;
 	if (!data) return;
 
 	tripsMap.clear();
-	metaDataMap.clear();
-
 	const tripBuilders = new Map<
 		string,
 		{
-			paths: Float64Array[];
-			timestamps: Float64Array[];
-			headings: Float32Array[];
-			realtime: boolean;
+			segments: Segment[];
 			mode: Mode;
 			routeColor?: string;
-			departureDelay: number;
-			arrivalDelay: number;
 		}
 	>();
 
-	for (const d of data) {
-		const id = d.trips[0].tripId;
-		const precision =
-			'precision' in query.query && typeof query.query.precision === 'number'
-				? query.query.precision
-				: 5;
-		const processed = processSegment(d, precision);
+	const precision = query.query.precision ?? 5;
+	for (const segment of data) {
+		const processed = processSegment(segment, precision);
+		if (!processed.timestamps.length) continue;
 
-		if (!tripBuilders.has(id)) {
-			tripBuilders.set(id, {
-				paths: [processed.path],
-				timestamps: [processed.timestamps],
-				headings: [processed.headings],
-				realtime: processed.realtime,
-				mode: processed.mode,
-				routeColor: processed.routeColor,
-				departureDelay: processed.departureDelay,
-				arrivalDelay: processed.arrivalDelay
-			});
+		const { id } = processed.metadata;
+		const trip = tripBuilders.get(id);
+		if (trip) {
+			trip.segments.push(processed);
 		} else {
-			const b = tripBuilders.get(id)!;
-			b.paths.push(processed.path);
-			b.timestamps.push(processed.timestamps);
-			b.headings.push(processed.headings);
+			tripBuilders.set(id, {
+				segments: [processed],
+				mode: segment.mode,
+				routeColor: segment.routeColor
+			});
 		}
-
-		metaDataMap.set(id, {
-			id,
-			displayName: d.trips[0].displayName,
-			tz: d.from.tz,
-			from: d.from.name,
-			to: d.to.name,
-			realtime: d.realTime,
-			arrival: d.arrival,
-			departure: d.departure,
-			scheduledArrival: d.scheduledArrival,
-			scheduledDeparture: d.scheduledDeparture,
-			departureDelay: processed.departureDelay,
-			arrivalDelay: processed.arrivalDelay
-		});
 	}
 
 	tripBuilders.forEach((b, id) => {
-		let pathLen = 0;
-		let tsLen = 0;
-		let hdLen = 0;
+		const length = b.segments.reduce((count, segment) => count + segment.timestamps.length, 0);
+		const path = new Float64Array(length * 2);
+		const timestamps = new Float64Array(length);
+		const headings = new Float32Array(length);
 
-		for (let i = 0; i < b.paths.length; i++) {
-			pathLen += b.paths[i].length;
-			tsLen += b.timestamps[i].length;
-			hdLen += b.headings[i].length;
-		}
-
-		const path = new Float64Array(pathLen);
-		const timestamps = new Float64Array(tsLen);
-		const headings = new Float32Array(hdLen);
-
-		let pOff = 0,
-			tOff = 0,
-			hOff = 0;
-		for (let i = 0; i < b.paths.length; i++) {
-			path.set(b.paths[i], pOff);
-			timestamps.set(b.timestamps[i], tOff);
-			headings.set(b.headings[i], hOff);
-
-			pOff += b.paths[i].length;
-			tOff += b.timestamps[i].length;
-			hOff += b.headings[i].length;
-		}
+		let pointIndex = 0;
+		const segments = b.segments.map((segment) => {
+			path.set(segment.path, pointIndex * 2);
+			timestamps.set(segment.timestamps, pointIndex);
+			headings.set(segment.headings, pointIndex);
+			pointIndex += segment.timestamps.length;
+			return { endIndex: pointIndex - 1, metadata: segment.metadata };
+		});
 
 		tripsMap.set(id, {
-			realtime: b.realtime,
 			mode: b.mode,
 			routeColor: b.routeColor,
 			path,
 			timestamps,
 			headings,
 			currentIndx: 0,
-			departureDelay: b.departureDelay,
-			arrivalDelay: b.arrivalDelay
+			currentSegment: 0,
+			segments
 		});
 	});
-	metadata = Array.from(metaDataMap.values());
 };
-const processSegment = (s: TripSegment, precision: number): Trip => {
+const eventOffset = (
+	reason: TimestampReason | undefined,
+	hasRealtime: boolean,
+	time: number,
+	scheduledTime: string
+): number | undefined =>
+	isRealtime(reason, hasRealtime) ? minuteOffset(time, Date.parse(scheduledTime)) : undefined;
+
+const processSegment = (s: TripSegment, precision: number): Segment => {
 	const departure = new Date(s.departure).getTime();
 	const arrival = new Date(s.arrival).getTime();
 	const totalDuration = arrival - departure;
@@ -193,24 +162,47 @@ const processSegment = (s: TripSegment, precision: number): Trip => {
 	}
 
 	return {
-		realtime: s.realTime,
-		mode: s.mode,
-		routeColor: s.routeColor,
 		path,
 		timestamps,
 		headings,
-		currentIndx: 0,
-		departureDelay: departure - new Date(s.scheduledDeparture).getTime(),
-		arrivalDelay: arrival - new Date(s.scheduledArrival).getTime()
+		metadata: {
+			id: s.trips[0].tripId,
+			displayName: s.trips[0].displayName,
+			departure: {
+				stopName: s.from.name,
+				timeZone: s.from.tz,
+				time: s.departure,
+				scheduledTime: s.scheduledDeparture,
+				offsetMinutes: eventOffset(
+					s.from.departureTimestampReason,
+					s.realTime,
+					departure,
+					s.scheduledDeparture
+				)
+			},
+			arrival: {
+				stopName: s.to.name,
+				timeZone: s.to.tz,
+				time: s.arrival,
+				scheduledTime: s.scheduledArrival,
+				offsetMinutes: eventOffset(
+					s.to.arrivalTimestampReason,
+					s.realTime,
+					arrival,
+					s.scheduledArrival
+				)
+			}
+		}
 	};
 };
 
 //STATE UPDATE
-function updateState(data: TransferData, colorMode: string) {
+function updateState(data: TransferData, colorMode: string, hoverIndex: number) {
 	let posIndex = 0;
 	let colorIndex = 0;
 	let angleIndex = 0;
 	const time = Date.now();
+	let hoverMetadata: MetaData | undefined;
 	let color;
 	tripsMap.forEach((t) => {
 		const stamps = t.timestamps;
@@ -218,9 +210,21 @@ function updateState(data: TransferData, colorMode: string) {
 		const headings = t.headings;
 		const len = stamps.length;
 
+		let curr = t.currentIndx;
+		while (curr < len - 1 && stamps[curr] < time) {
+			curr++;
+		}
+		t.currentIndx = curr;
+
+		while (curr > t.segments[t.currentSegment].endIndex) {
+			t.currentSegment++;
+		}
+		const { metadata } = t.segments[t.currentSegment];
+		if (angleIndex === hoverIndex) hoverMetadata = metadata;
+
 		switch (colorMode) {
 			case 'rt':
-				color = getDelayColor(t.departureDelay, t.realtime);
+				color = getDelayColor(metadata.departure.offsetMinutes);
 				break;
 			case 'mode':
 				color = hexToRgb(getModeStyle(t)[1]);
@@ -235,12 +239,6 @@ function updateState(data: TransferData, colorMode: string) {
 		data.colors[colorIndex] = color![0];
 		data.colors[colorIndex + 1] = color![1];
 		data.colors[colorIndex + 2] = color![2];
-
-		let curr = t.currentIndx;
-		while (curr < len - 1 && stamps[curr] < time) {
-			curr++;
-		}
-		t.currentIndx = curr;
 
 		const last = stamps[len - 1];
 
@@ -279,6 +277,7 @@ function updateState(data: TransferData, colorMode: string) {
 	});
 
 	data.length = angleIndex;
+	return hoverMetadata;
 }
 
 //MESSAGING
@@ -304,14 +303,14 @@ self.onmessage = async (e) => {
 				angles,
 				length: 0
 			};
-			updateState(data, e.data.colorMode);
+			const hoverMetadata = updateState(data, e.data.colorMode, hovIndex);
 			postMessage(
 				{
 					angles: data.angles,
 					positions: data.positions,
 					colors: data.colors,
 					length: data.length,
-					metadata: metadata[hovIndex],
+					metadata: hoverMetadata,
 					metadataIndex: hovIndex
 				},
 				[data.angles.buffer, data.positions.buffer, data.colors.buffer]

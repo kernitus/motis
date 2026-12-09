@@ -14,7 +14,8 @@
 	import Route from '$lib/Route.svelte';
 	import { language, t } from '$lib/i18n/translation';
 	import type { RequestResult } from '@hey-api/client-fetch';
-	import { isRealtime, onClickTrip } from '$lib/utils';
+	import { isRealtime } from '$lib/timeOffset';
+	import { onClickTrip } from '$lib/utils';
 	import { normalizedContains } from '$lib/normalizedContains';
 	import { getModeLabel } from './map/getModeLabel';
 	import { posToLocation } from './Location';
@@ -111,6 +112,10 @@
 		{#each r.stopTimes as stopTime, i (i)}
 			{@const timestamp = arriveBy ? stopTime.place.arrival! : stopTime.place.departure!}
 			{@const scheduledTimestamp = scheduledTimestampOf(stopTime)}
+			{@const realtime = isRealtime(
+				arriveBy ? stopTime.place.arrivalTimestampReason : stopTime.place.departureTimestampReason,
+				stopTime.realTime
+			)}
 			{@const previous = pages.previous(r, rI, i)}
 			<DaySeparator
 				class="px-3 pt-3"
@@ -126,29 +131,16 @@
 					<Time
 						variant="schedule"
 						timeZone={stopTime.place.tz}
-						isRealtime={isRealtime(
-							arriveBy
-								? stopTime.place.arrivalTimestampReason
-								: stopTime.place.departureTimestampReason,
-							stopTime.realTime
-						)}
+						isRealtime={realtime}
 						{timestamp}
 						{scheduledTimestamp}
-						{arriveBy}
 					/>
 					<Time
 						variant="realtime"
-						showOffset
 						timeZone={stopTime.place.tz}
-						isRealtime={isRealtime(
-							arriveBy
-								? stopTime.place.arrivalTimestampReason
-								: stopTime.place.departureTimestampReason,
-							stopTime.realTime
-						)}
+						isRealtime={realtime}
 						{timestamp}
 						{scheduledTimestamp}
-						{arriveBy}
 					/>
 				</div>
 				<div class="flex-col text-base">

@@ -1,16 +1,7 @@
-<script module lang="ts">
-	import { language } from '$lib/i18n/translation';
-
-	const offsetWithUnit = new Intl.NumberFormat(language, {
-		style: 'unit',
-		unit: 'minute',
-		unitDisplay: 'long',
-		signDisplay: 'always'
-	});
-</script>
-
 <script lang="ts">
-	import { formatTime } from './toDateTime';
+	import { language } from '$lib/i18n/translation';
+	import { formatOffsetWithUnit, formatTime } from './toDateTime';
+	import { formatOffset, minuteOffset, offsetTextClass } from './timeOffset';
 	import { cn } from './utils';
 
 	let {
@@ -19,33 +10,21 @@
 		scheduledTimestamp,
 		isRealtime,
 		variant,
-		timeZone,
-		arriveBy,
-		showOffset = false
+		timeZone
 	}: {
 		class?: string;
 		timestamp: string;
 		scheduledTimestamp: string;
 		isRealtime: boolean;
-		variant: 'schedule' | 'realtime' | 'realtime-show-always';
+		variant: 'schedule' | 'realtime' | 'realtime-show-always' | 'compact';
 		timeZone: string | undefined;
-		arriveBy?: boolean | undefined;
-		showOffset?: boolean;
 	} = $props();
 
 	const t = $derived(new Date(timestamp));
 	const scheduled = $derived(new Date(scheduledTimestamp));
-	// Match the clock minutes the passenger sees, even when the feed supplies seconds.
-	const offsetMinutes = $derived(
-		Math.floor(t.getTime() / 60000) - Math.floor(scheduled.getTime() / 60000)
-	);
-	const delayMinutes = $derived((t.getTime() - scheduled.getTime()) / 60000);
-	const highDelay = $derived(isRealtime && delayMinutes > 3);
-	const lowDelay = $derived(isRealtime && delayMinutes <= 3);
-	const early = $derived(isRealtime && delayMinutes <= -1);
-	const notOnTime = $derived(arriveBy ? highDelay : highDelay || early);
-	const roughlyOnTime = $derived(arriveBy ? lowDelay : lowDelay && !early);
+	const offsetMinutes = $derived(isRealtime ? minuteOffset(t.getTime(), scheduled.getTime()) : 0);
 	const isValidDate = $derived(scheduled instanceof Date && !isNaN(scheduled.getTime()));
+	const displayTime = $derived(isRealtime || !isValidDate ? t : scheduled);
 
 	const timeZoneOffset = $derived(
 		isValidDate
@@ -70,16 +49,13 @@
 			{formatTime(scheduled, timeZone)}
 		</div>
 		<div class="text-xs font-normal">{isSameAsBrowserTimezone() ? '' : timeZoneOffset}</div>
-	{:else if variant === 'realtime-show-always' || (variant === 'realtime' && isRealtime)}
-		<span
-			class:text-destructive={showOffset ? offsetMinutes > 0 : notOnTime}
-			class:text-green-600={showOffset ? offsetMinutes < 0 : roughlyOnTime}
-		>
-			{formatTime(t, timeZone)}
-			{#if showOffset && offsetMinutes}
-				{@const description = offsetWithUnit.format(offsetMinutes)}
+	{:else if variant !== 'realtime' || isRealtime}
+		<span class={offsetTextClass(offsetMinutes)}>
+			{formatTime(displayTime, timeZone)}
+			{#if offsetMinutes}
+				{@const description = formatOffsetWithUnit(offsetMinutes)}
 				<span class="text-xs tabular-nums" title={description} aria-hidden="true">
-					{offsetMinutes > 0 ? '+' : '−'}{Math.abs(offsetMinutes)}
+					{formatOffset(offsetMinutes)}
 				</span>
 				<span class="sr-only">{description}</span>
 			{/if}

@@ -28,7 +28,9 @@
 	import Alerts from '$lib/Alerts.svelte';
 	import { getModeName } from '$lib/getModeName';
 	import { language, t } from '$lib/i18n/translation';
-	import { isRealtime, onClickStop, onClickTrip } from '$lib/utils';
+	import { isRealtime } from '$lib/timeOffset';
+	import { isRelevantLeg, isTransitLeg } from '$lib/preprocessItinerary';
+	import { onClickStop, onClickTrip } from '$lib/utils';
 	import { normalizedContains } from '$lib/normalizedContains';
 	import { formatDate, formatTime } from './toDateTime';
 	import { getModeLabel } from './map/getModeLabel';
@@ -39,9 +41,6 @@
 	}: {
 		itinerary: Itinerary;
 	} = $props();
-
-	const isTransitLeg = (l: Leg) => !!l.displayName;
-	const isRelevantLeg = (l: Leg) => l.duration !== 0 || isTransitLeg(l);
 
 	let legs = $derived<Leg[]>(itinerary.legs);
 
@@ -126,36 +125,19 @@
 	prevScheduledTimestamp: string | undefined,
 	hidePlatform?: boolean
 )}
-	{@const arriveBy = isStartOrEnd == 0 || isStartOrEnd == 1}
+	{@const textColor = isStartOrEnd == 0 ? '' : 'font-semibold'}
 	<DaySeparator
 		class="mb-2"
 		previous={prevScheduledTimestamp}
 		timestamp={scheduledTimestamp}
 		timeZone={p.tz}
 	/>
-	{@const textColor = isStartOrEnd == 0 ? '' : 'font-semibold'}
-	<div class="flex items-baseline justify-between w-full {textColor}">
-		<div class="flex justify-between">
-			<Time
-				variant="schedule"
-				class="w-14 md:w-16"
-				timeZone={p.tz}
-				{isRealtime}
-				{timestamp}
-				{scheduledTimestamp}
-				{arriveBy}
-			/>
-			<Time
-				variant="realtime"
-				class="w-14 md:w-16"
-				timeZone={p.tz}
-				{isRealtime}
-				{timestamp}
-				{scheduledTimestamp}
-				{arriveBy}
-			/>
+	<div class="flex items-baseline w-full {textColor}">
+		<div class="grid shrink-0 grid-cols-[3.5rem_5.25rem] md:grid-cols-[4rem_5.5rem] tabular-nums">
+			<Time variant="schedule" timeZone={p.tz} {isRealtime} {timestamp} {scheduledTimestamp} />
+			<Time variant="realtime" timeZone={p.tz} {isRealtime} {timestamp} {scheduledTimestamp} />
 		</div>
-		<div class="w-full">
+		<div class="min-w-0 flex-1">
 			{#if p.stopId}
 				{@const pickupNotAllowedOrEnd = p.pickupType == 'NOT_ALLOWED' && isStartOrEnd != 1}
 				{@const dropoffNotAllowedOrStart = p.dropoffType == 'NOT_ALLOWED' && isStartOrEnd != -1}
@@ -433,7 +415,7 @@
 					<div class="mt-3 mb-1 pl-2 text-xs text-muted-foreground">
 						{!hasPrevTransit && hasNextTransit ? t.earlierAlternatives : t.laterAlternatives}
 					</div>
-					<div class="mb-3 flex gap-2 overflow-hidden">
+					<div class="mb-3 flex gap-2 overflow-x-auto">
 						{#each l.alternatives.slice(0, 3) as alt, ai (ai)}
 							{@const transit = alt.find(isTransitLeg)!}
 							{@const startOffset = dayOffset(transit.startTime, l.startTime, transit.from.tz)}
@@ -444,13 +426,27 @@
 								class="flex-none flex flex-col gap-1 rounded-lg border border-border bg-muted hover:brightness-95 dark:hover:brightness-125 transition p-2 min-w-fit text-left cursor-pointer"
 								onclick={() => applyAlternative(l, alt)}
 							>
-								<div class="text-xs text-muted-foreground tabular-nums text-center">
+								<div
+									class="flex items-baseline justify-center gap-1 text-xs text-muted-foreground tabular-nums"
+								>
 									{#if startOffset !== 0}
 										{shortWeekday(transit.startTime, transit.from.tz)}
 									{/if}
-									{formatTime(new Date(transit.startTime), transit.from.tz)}
-									–
-									{formatTime(new Date(transit.endTime!), transit.to.tz)}
+									<Time
+										variant="compact"
+										isRealtime={isRealtime(transit.from.departureTimestampReason, transit.realTime)}
+										timestamp={transit.startTime}
+										scheduledTimestamp={transit.scheduledStartTime}
+										timeZone={transit.from.tz}
+									/>
+									<span aria-hidden="true">–</span>
+									<Time
+										variant="compact"
+										isRealtime={isRealtime(transit.to.arrivalTimestampReason, transit.realTime)}
+										timestamp={transit.endTime}
+										scheduledTimestamp={transit.scheduledEndTime}
+										timeZone={transit.to.tz}
+									/>
 								</div>
 								{#if fromDiffers || toDiffers}
 									<div
@@ -607,8 +603,8 @@
 			<div class="pt-2 pb-2 pl-4 sm:pl-6 border-l-4 left-4 relative" style={routeBorderColor(l)}>
 				{@render stopTimes(
 					l.startTime,
-					l.scheduledStartTime,
-					l.realTime,
+					l.startTime,
+					false,
 					l.from,
 					l.mode,
 					-1,
@@ -625,16 +621,7 @@
 				{/if}
 				{@render streetLeg(l)}
 				{#if !isLast}
-					{@render stopTimes(
-						l.endTime,
-						l.scheduledEndTime,
-						l.realTime,
-						l.to,
-						l.mode,
-						1,
-						l.scheduledStartTime,
-						true
-					)}
+					{@render stopTimes(l.endTime, l.endTime, false, l.to, l.mode, 1, l.startTime, true)}
 				{/if}
 			</div>
 		{/if}
@@ -647,12 +634,12 @@
 		<div class="relative top-[-6px] mb-[-6px]">
 			{@render stopTimes(
 				lastLeg!.endTime,
-				lastLeg!.scheduledEndTime,
-				isRealtime(lastLeg!.to.arrivalTimestampReason, lastLeg!.realTime),
+				isTransitLeg(lastLeg!) ? lastLeg!.scheduledEndTime : lastLeg!.endTime,
+				isTransitLeg(lastLeg!) && isRealtime(lastLeg!.to.arrivalTimestampReason, lastLeg!.realTime),
 				lastLeg!.to,
 				lastLeg!.mode,
 				1,
-				lastLeg!.scheduledStartTime
+				isTransitLeg(lastLeg!) ? lastLeg!.scheduledStartTime : lastLeg!.startTime
 			)}
 		</div>
 	</div>

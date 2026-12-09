@@ -9,6 +9,9 @@ import type { Location } from '$lib/Location';
 import polyline from '@mapbox/polyline';
 import type { RequestResult } from '@hey-api/client-fetch';
 
+export const isTransitLeg = (leg: Leg) => !!leg.displayName;
+export const isRelevantLeg = (leg: Leg) => leg.duration !== 0 || isTransitLeg(leg);
+
 export const joinInterlinedLegs = (legs: Leg[]): Leg[] => {
 	const joinedLegs: Leg[] = [];
 	for (let i = 0; i < legs.length; i++) {

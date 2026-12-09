@@ -1,5 +1,13 @@
 import { language } from './i18n/translation';
 
+const offsetWithUnit = new Intl.NumberFormat(language, {
+	style: 'unit',
+	unit: 'minute',
+	unitDisplay: 'long',
+	signDisplay: 'always'
+});
+export const formatOffsetWithUnit = (minutes: number): string => offsetWithUnit.format(minutes);
+
 export const formatTime = (d: Date, timeZone: string | undefined): string => {
 	return d.toLocaleTimeString(language, {
 		hour: 'numeric',

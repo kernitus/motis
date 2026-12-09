@@ -16,7 +16,8 @@
 	import Time from '$lib/Time.svelte';
 	import DaySeparator from '$lib/DaySeparator.svelte';
 	import { PagedEntries } from '$lib/PagedEntries.svelte';
-	import { isRealtime } from '$lib/utils';
+	import { isRealtime } from '$lib/timeOffset';
+	import { isRelevantLeg, isTransitLeg } from '$lib/preprocessItinerary';
 	import { LoaderCircle } from '@lucide/svelte';
 	import { t } from '$lib/i18n/translation';
 	import DirectConnection from '$lib/DirectConnection.svelte';
@@ -116,49 +117,51 @@
 							</div>
 						{/if}
 						{#each r.itineraries as it, i (i)}
+							{@const first = it.legs.find(isRelevantLeg) ?? it.legs[0]}
+							{@const last = it.legs.findLast(isRelevantLeg) ?? it.legs[it.legs.length - 1]}
+							{@const startsOnTransit = isTransitLeg(first) && first.startTime === it.startTime}
+							{@const endsOnTransit = isTransitLeg(last) && last.endTime === it.endTime}
 							<DaySeparator
 								previous={pages.previous(r, rI, i)?.startTime ??
 									baseQuery?.query.time ??
 									new Date()}
 								timestamp={it.startTime}
-								timeZone={it.legs[0].from.tz}
+								timeZone={first.from.tz}
 							/>
 							<button
 								onclick={() => {
 									selectItinerary(it);
 								}}
 							>
-								<Card class="p-4">
-									<div class="text-base flex justify-around items-start space-x-1 w-full">
-										<div class="overflow-hidden basis-1/4 h-full flex flex-col">
+								<Card class="p-3 sm:p-4">
+									<div class="flex items-start gap-x-1 w-full text-sm sm:text-base">
+										<div class="min-w-[4.25rem] flex-1">
 											<div class="text-xs font-bold uppercase text-slate-400">{t.departure}</div>
 											<Time
-												isRealtime={isRealtime(
-													it.legs[0].from.departureTimestampReason,
-													it.legs[0].realTime
-												)}
+												isRealtime={startsOnTransit &&
+													isRealtime(first.from.departureTimestampReason, first.realTime)}
 												timestamp={it.startTime}
-												scheduledTimestamp={it.legs[0].scheduledStartTime}
+												scheduledTimestamp={startsOnTransit
+													? first.scheduledStartTime
+													: it.startTime}
 												variant="realtime-show-always"
-												timeZone={it.legs[0].from.tz}
+												timeZone={first.from.tz}
 											/>
 										</div>
 										<Separator orientation="vertical" />
-										<div class="overflow-hidden basis-1/4 h-full flex flex-col">
+										<div class="min-w-[4.25rem] flex-1">
 											<div class="text-xs font-bold uppercase text-slate-400">{t.arrival}</div>
 											<Time
-												isRealtime={isRealtime(
-													it.legs[it.legs.length - 1].to.arrivalTimestampReason,
-													it.legs[it.legs.length - 1].realTime
-												)}
+												isRealtime={endsOnTransit &&
+													isRealtime(last.to.arrivalTimestampReason, last.realTime)}
 												timestamp={it.endTime}
-												scheduledTimestamp={it.legs[it.legs.length - 1].scheduledEndTime}
+												scheduledTimestamp={endsOnTransit ? last.scheduledEndTime : it.endTime}
 												variant="realtime-show-always"
-												timeZone={it.legs[it.legs.length - 1].to.tz}
+												timeZone={last.to.tz}
 											/>
 										</div>
 										<Separator orientation="vertical" />
-										<div class="overflow-hidden basis-1/4 h-full flex flex-col">
+										<div class="min-w-0 flex-1">
 											<div class="text-xs font-bold uppercase text-slate-400">
 												{t.transfers}
 											</div>
@@ -167,7 +170,7 @@
 											</div>
 										</div>
 										<Separator orientation="vertical" />
-										<div class="overflow-hidden basis-1/4 h-full flex flex-col">
+										<div class="min-w-0 flex-1">
 											<div class="text-xs font-bold uppercase text-slate-400">
 												{t.duration}
 											</div>
