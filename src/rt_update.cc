@@ -78,6 +78,7 @@ struct gtfs_rt_endpoint {
   n::source_idx_t src_;
   std::string tag_;
   gtfsrt_metrics metrics_;
+  std::uint32_t feed_id_;
 };
 
 struct auser_endpoint {
@@ -117,7 +118,8 @@ endpoints_t make_endpoints(config const& c, data& d) {
         switch (ep.protocol_) {
           case config::timetable::dataset::rt::protocol::gtfsrt:
             endpoints.push_back(gtfs_rt_endpoint{
-                ep, src, tag, gtfsrt_metrics{tag, metric_families}});
+                ep, src, tag, gtfsrt_metrics{tag, metric_families},
+                static_cast<std::uint32_t>(endpoints.size())});
             break;
           case config::timetable::dataset::rt::protocol::siri_json:
           case config::timetable::dataset::rt::protocol::siri: [[fallthrough]];
@@ -145,7 +147,7 @@ void apply_canned(data& d, endpoints_t const& endpoints, n::rt_timetable& rtt) {
             auto const body = utl::read_file(path.c_str());
             if (body.has_value()) {
               return n::rt::gtfsrt_update_buf(*d.tt_, rtt, g.src_, g.tag_,
-                                              *body);
+                                              *body, false, g.feed_id_);
             } else {
               return n::rt::statistics{.parser_error_ = true};
             }
@@ -225,7 +227,8 @@ awaitable<void> update_rt(config const& c,
                                   body.c_str(), static_cast<long>(body.size()));
                             }
                             ret = n::rt::gtfsrt_update_buf(*d.tt_, *rtt, g.src_,
-                                                           g.tag_, body);
+                                                           g.tag_, body, false,
+                                                           g.feed_id_);
                           } catch (std::exception const& e) {
                             g.metrics_.updates_error_.Increment();
                             n::log(n::log_lvl::error, "motis.rt",

@@ -1194,7 +1194,8 @@ api::plan_response routing::route(api::plan_params const& query,
           continue;
         }
       } else if (algorithm == api::algorithmEnum::RAPTOR || tbd_ == nullptr ||
-                 (rtt != nullptr && rtt->n_rt_transports() != 0U) ||
+                 (rtt != nullptr &&
+                  (rtt->n_rt_transports() != 0U || !rtt->closures_.empty())) ||
                  query.arriveBy_ || q.prf_idx_ != tbd_->prf_idx_ ||
                  q.allowed_claszes_ != n::routing::all_clasz_allowed() ||
                  !q.td_start_.empty() || !q.td_dest_.empty() ||
