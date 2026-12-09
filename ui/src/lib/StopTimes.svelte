@@ -138,6 +138,7 @@
 					/>
 					<Time
 						variant="realtime"
+						showOffset
 						timeZone={stopTime.place.tz}
 						isRealtime={isRealtime(
 							arriveBy

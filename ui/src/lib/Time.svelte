@@ -1,5 +1,15 @@
-<script lang="ts">
+<script module lang="ts">
 	import { language } from '$lib/i18n/translation';
+
+	const offsetWithUnit = new Intl.NumberFormat(language, {
+		style: 'unit',
+		unit: 'minute',
+		unitDisplay: 'long',
+		signDisplay: 'always'
+	});
+</script>
+
+<script lang="ts">
 	import { formatTime } from './toDateTime';
 	import { cn } from './utils';
 
@@ -10,7 +20,8 @@
 		isRealtime,
 		variant,
 		timeZone,
-		arriveBy
+		arriveBy,
+		showOffset = false
 	}: {
 		class?: string;
 		timestamp: string;
@@ -19,10 +30,15 @@
 		variant: 'schedule' | 'realtime' | 'realtime-show-always';
 		timeZone: string | undefined;
 		arriveBy?: boolean | undefined;
+		showOffset?: boolean;
 	} = $props();
 
 	const t = $derived(new Date(timestamp));
 	const scheduled = $derived(new Date(scheduledTimestamp));
+	// Match the clock minutes the passenger sees, even when the feed supplies seconds.
+	const offsetMinutes = $derived(
+		Math.floor(t.getTime() / 60000) - Math.floor(scheduled.getTime() / 60000)
+	);
 	const delayMinutes = $derived((t.getTime() - scheduled.getTime()) / 60000);
 	const highDelay = $derived(isRealtime && delayMinutes > 3);
 	const lowDelay = $derived(isRealtime && delayMinutes <= 3);
@@ -55,8 +71,18 @@
 		</div>
 		<div class="text-xs font-normal">{isSameAsBrowserTimezone() ? '' : timeZoneOffset}</div>
 	{:else if variant === 'realtime-show-always' || (variant === 'realtime' && isRealtime)}
-		<span class:text-destructive={notOnTime} class:text-green-600={roughlyOnTime}>
+		<span
+			class:text-destructive={showOffset ? offsetMinutes > 0 : notOnTime}
+			class:text-green-600={showOffset ? offsetMinutes < 0 : roughlyOnTime}
+		>
 			{formatTime(t, timeZone)}
+			{#if showOffset && offsetMinutes}
+				{@const description = offsetWithUnit.format(offsetMinutes)}
+				<span class="text-xs tabular-nums" title={description} aria-hidden="true">
+					{offsetMinutes > 0 ? '+' : '−'}{Math.abs(offsetMinutes)}
+				</span>
+				<span class="sr-only">{description}</span>
+			{/if}
 		</span>
 		{#if variant === 'realtime-show-always' && !isSameAsBrowserTimezone()}
 			<div class="text-xs font-normal">
