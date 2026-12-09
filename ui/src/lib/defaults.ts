@@ -13,6 +13,7 @@ export const defaultQuery = {
 	searchWindow: 900,
 	pedestrianProfile: 'FOOT',
 	transitModes: ['TRANSIT'],
+	allowedAgencies: [],
 	preTransitModes: ['WALK'],
 	postTransitModes: ['WALK'],
 	directModes: ['WALK'],

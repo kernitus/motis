@@ -256,6 +256,7 @@
 			numLegAlternatives: parseIntOr(urlParams?.get('numLegAlternatives'), undefined),
 			language: getUrlArray('language', [language]),
 			transitModes: transitModesUrl.length ? (transitModesUrl as Mode[]) : undefined,
+			allowedAgencies: arrParam('allowedAgencies'),
 			pedestrianProfile: (urlParams?.get('pedestrianProfile') ?? undefined) as
 				| PedestrianProfile
 				| undefined,
@@ -463,6 +464,9 @@
 	let transitModes = $state<Mode[]>(
 		getUrlArray('transitModes', defaultQuery.transitModes) as Mode[]
 	);
+	let allowedAgencies = $state<string[]>([
+		...new Set(getUrlArray('allowedAgencies', defaultQuery.allowedAgencies))
+	]);
 	let preTransitModes = $state<PrePostDirectMode[]>(
 		getPrePostDirectModes(
 			getUrlArray('preTransitModes', defaultQuery.preTransitModes) as Mode[],
@@ -632,6 +636,7 @@
 						pedestrianProfile,
 						joinInterlinedLegs: false,
 						transitModes: queryTransitModes,
+						allowedAgencies,
 						preTransitModes: prePostModesToModes(preTransitModes),
 						postTransitModes: prePostModesToModes(postTransitModes),
 						directModes: prePostModesToModes(directModes),
@@ -689,6 +694,7 @@
 
 	let refreshLegAlternativeParams = $derived({
 		transitModes: queryTransitModes,
+		allowedAgencies: allowedAgencies.length ? allowedAgencies : undefined,
 		pedestrianProfile,
 		useRoutedTransfers,
 		requireBikeTransport,
@@ -1121,6 +1127,7 @@
 						bind:requireBikeTransport
 						bind:noCompulsoryReservation
 						bind:transitModes
+						bind:allowedAgencies
 						bind:preTransitModes
 						bind:postTransitModes
 						bind:directModes

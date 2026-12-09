@@ -74,6 +74,17 @@ const translations: Translations = {
 	selectTransitModes: 'Öffentliche Verkehrsmittel auswählen',
 	defaultSelectedModes: 'Alle Verkehrsmittel',
 	defaultSelectedProviders: 'Alle Anbieter',
+	operators: {
+		label: 'Verkehrsunternehmen',
+		all: 'Alle Verkehrsunternehmen',
+		search: 'Verkehrsunternehmen suchen',
+		reset: 'Alle berücksichtigen',
+		loading: 'Verkehrsunternehmen werden geladen',
+		error: 'Verkehrsunternehmen konnten nicht geladen werden.',
+		retry: 'Erneut versuchen',
+		noMatches: 'Keine passenden Verkehrsunternehmen.',
+		none: 'Keine Verkehrsunternehmen verfügbar.'
+	},
 	selectElevationCosts: 'Steile Steigungen vermeiden',
 	hgvRoutingOptions: 'Lkw-Optionen',
 	vehicleHeight: 'Fahrzeughöhe (m)',

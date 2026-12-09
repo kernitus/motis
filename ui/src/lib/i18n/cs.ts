@@ -75,6 +75,17 @@ const translations: Translations = {
 	selectTransitModes: 'Vyber dopravní prostředky',
 	defaultSelectedModes: 'Všechny dopravní prostředky',
 	defaultSelectedProviders: 'Všichni poskytovatelé',
+	operators: {
+		label: 'Dopravci',
+		all: 'Všichni dopravci',
+		search: 'Vyhledat dopravce',
+		reset: 'Použít všechny dopravce',
+		loading: 'Načítání dopravců',
+		error: 'Dopravce se nepodařilo načíst.',
+		retry: 'Zkusit znovu',
+		noMatches: 'Žádní odpovídající dopravci.',
+		none: 'Nejsou k dispozici žádní dopravci.'
+	},
 	selectElevationCosts: 'Bez prudkého stoupání',
 	wheelchair: 'Pouze bezbariérová spojení',
 	hgvRoutingOptions: 'Možnosti nákladního vozidla',

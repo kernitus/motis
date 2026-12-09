@@ -73,6 +73,17 @@ const translations: Translations = {
 	selectTransitModes: 'Sélectionner les modes de transport en commun',
 	defaultSelectedModes: 'Tous les transports en commun',
 	defaultSelectedProviders: 'Tous les opérateurs',
+	operators: {
+		label: 'Opérateurs',
+		all: 'Tous les opérateurs',
+		search: 'Rechercher un opérateur',
+		reset: 'Utiliser tous les opérateurs',
+		loading: 'Chargement des opérateurs',
+		error: 'Impossible de charger les opérateurs.',
+		retry: 'Réessayer',
+		noMatches: 'Aucun opérateur correspondant.',
+		none: 'Aucun opérateur disponible.'
+	},
 	selectElevationCosts: 'Éviter les pentes',
 	wheelchair: 'Correspondances accessibles uniquement',
 	hgvRoutingOptions: 'Options poids lourd',

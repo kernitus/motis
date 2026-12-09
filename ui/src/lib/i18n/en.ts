@@ -73,6 +73,17 @@ const translations: Translations = {
 	selectTransitModes: 'Select transit modes',
 	defaultSelectedModes: 'All transit modes',
 	defaultSelectedProviders: 'All providers',
+	operators: {
+		label: 'Operators',
+		all: 'All operators',
+		search: 'Find an operator',
+		reset: 'Use all operators',
+		loading: 'Loading operators',
+		error: 'Could not load operators.',
+		retry: 'Retry',
+		noMatches: 'No matching operators.',
+		none: 'No operators available.'
+	},
 	selectElevationCosts: 'Avoid steep incline',
 	hgvRoutingOptions: 'HGV options',
 	vehicleHeight: 'Vehicle height (m)',

@@ -73,6 +73,17 @@ const translations: Translations = {
 	selectTransitModes: 'Изберете видове транспорт',
 	defaultSelectedModes: 'Всички видове транспорт',
 	defaultSelectedProviders: 'Всички превозвачи',
+	operators: {
+		label: 'Превозвачи',
+		all: 'Всички превозвачи',
+		search: 'Намерете превозвач',
+		reset: 'Използвайте всички превозвачи',
+		loading: 'Зареждане на превозвачи',
+		error: 'Превозвачите не можаха да се заредят.',
+		retry: 'Опитайте отново',
+		noMatches: 'Няма намерени превозвачи.',
+		none: 'Няма налични превозвачи.'
+	},
 	selectElevationCosts: 'Избягвай стръмни наклони',
 	wheelchair: 'Само безбариеpни връзки',
 	hgvRoutingOptions: 'Опции за тежкотоварен автомобил',

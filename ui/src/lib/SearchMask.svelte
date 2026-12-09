@@ -33,6 +33,7 @@
 		requireBikeTransport = $bindable(),
 		noCompulsoryReservation = $bindable(),
 		transitModes = $bindable(),
+		allowedAgencies = $bindable(),
 		preTransitModes = $bindable(),
 		postTransitModes = $bindable(),
 		directModes = $bindable(),
@@ -80,6 +81,7 @@
 		requireBikeTransport: boolean;
 		noCompulsoryReservation: boolean;
 		transitModes: Mode[];
+		allowedAgencies: string[];
 		preTransitModes: PrePostDirectMode[];
 		postTransitModes: PrePostDirectMode[];
 		directModes: PrePostDirectMode[];
@@ -191,6 +193,7 @@
 			bind:requireCarTransport
 			bind:noCompulsoryReservation
 			bind:transitModes
+			bind:allowedAgencies
 			bind:preTransitModes
 			bind:postTransitModes
 			bind:directModes

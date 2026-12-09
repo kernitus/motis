@@ -75,6 +75,17 @@ const translations: Translations = {
 	selectTransitModes: 'Wybierz środki transportu',
 	defaultSelectedModes: 'Wszystkie środki transportu',
 	defaultSelectedProviders: 'Wszyscy dostawcy',
+	operators: {
+		label: 'Przewoźnicy',
+		all: 'Wszyscy przewoźnicy',
+		search: 'Znajdź przewoźnika',
+		reset: 'Uwzględnij wszystkich przewoźników',
+		loading: 'Ładowanie przewoźników',
+		error: 'Nie udało się załadować listy przewoźników.',
+		retry: 'Spróbuj ponownie',
+		noMatches: 'Brak pasujących przewoźników.',
+		none: 'Brak dostępnych przewoźników.'
+	},
 	selectElevationCosts: 'Unikaj stromych nachyleń',
 	wheelchair: 'Tylko połączenia bez barier',
 	hgvRoutingOptions: 'Opcje dla pojazdu ciężarowego',

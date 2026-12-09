@@ -23,6 +23,7 @@
 		type TransitMode
 	} from './Modes';
 	import NumberSelect from '$lib/NumberSelect.svelte';
+	import OperatorSelect from '$lib/OperatorSelect.svelte';
 	import StreetModes from '$lib/StreetModes.svelte';
 	import TransitModeSelect from '$lib/TransitModeSelect.svelte';
 	import { type NumberSelectOption } from '$lib/NumberSelect.svelte';
@@ -38,6 +39,7 @@
 		requireCarTransport = $bindable(),
 		noCompulsoryReservation = $bindable(),
 		transitModes = $bindable(),
+		allowedAgencies = $bindable(undefined),
 		maxTransfers = $bindable(),
 		maxTravelTime = $bindable(undefined),
 		possibleMaxTravelTimes = [],
@@ -84,6 +86,7 @@
 		requireCarTransport: boolean;
 		noCompulsoryReservation: boolean;
 		transitModes: TransitMode[];
+		allowedAgencies?: string[];
 		maxTransfers: number;
 		maxTravelTime: number | undefined;
 		possibleMaxTravelTimes?: NumberSelectOption[];
@@ -188,6 +191,9 @@
 
 {#snippet optionsContent()}
 	<TransitModeSelect bind:transitModes />
+	{#if allowedAgencies !== undefined}
+		<OperatorSelect bind:selected={allowedAgencies} />
+	{/if}
 
 	<div class="space-y-2">
 		<div class="grid grid-cols-2">

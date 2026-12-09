@@ -70,6 +70,17 @@ export type Translations = {
 	selectTransitModes: string;
 	defaultSelectedModes: string;
 	defaultSelectedProviders: string;
+	operators: {
+		label: string;
+		all: string;
+		search: string;
+		reset: string;
+		loading: string;
+		error: string;
+		retry: string;
+		noMatches: string;
+		none: string;
+	};
 	selectElevationCosts: string;
 	hgvRoutingOptions: string;
 	vehicleHeight: string;
