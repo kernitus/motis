@@ -53,15 +53,17 @@ Run backend from your development build and UI in watch mode:
     - if Vite uses another port, adapt accordingly
     - for UI-only changes you can also point to a live backend, e.g. `?motis=https://api.transitous.org`
 
-### Irish service alerts and trip updates
+### Irish real-time feeds
 
-The example attaches NTA service alerts and trip updates to the same Irish timetable. For local development, the feed helper alternates requests using one dedicated token. It waits 65 seconds before each request, including the first one, and caches the two responses in memory. Local MOTIS instances can share this cache. The NTA sets its request limit per token. [Irish configuration](examples/ireland.yml) · [NTA fair usage policy](https://developer.nationaltransport.ie/usagepolicy)
+The example attaches NTA trip updates, vehicle positions and service alerts to the same Irish timetable. For local development, the feed helper rotates through the three feeds using one dedicated token. It waits 65 seconds before each request, including the first, and caches each response in memory. Each feed refreshes about every 3 minutes and 15 seconds. Local MOTIS instances can share the cache. [Irish configuration](examples/ireland.yml) · [NTA fair usage policy](https://developer.nationaltransport.ie/usagepolicy)
 
 From the repository root, start the helper with a file containing one token on a single line. Keep the token outside the UI directory.
 
 ```sh
 python3 tools/nta_dev_feeds.py < /path/to/nta-token
 ```
+
+For a bounded test, add `--capture /path/to/new-directory`. The helper requests each feed once, saves the original `Vehicles.pb`, `TripUpdates.pb` and `alerts.pb` files for replay and exits. An incomplete capture returns a non-zero exit status and keeps the files already saved.
 
 Place the Irish map extract (`region.osm.pbf`), the NTA timetable (`GTFS_All.zip`) and the MOTIS `tiles-profiles` directory in the import directory. Run the following commands there with `motis` on your path. [NTA timetable](https://www.transportforireland.ie/transitData/Data/GTFS_All.zip)
 

@@ -16,4 +16,5 @@ timetable:
       path: GTFS_All.zip
       rt:
         - url: http://127.0.0.1:18766/TripUpdates
+        - url: http://127.0.0.1:18766/Vehicles
         - url: http://127.0.0.1:18766/alerts
