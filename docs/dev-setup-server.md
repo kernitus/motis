@@ -52,3 +52,22 @@ Run backend from your development build and UI in watch mode:
     - `http://localhost:5173/?motis=http://localhost:8080`
     - if Vite uses another port, adapt accordingly
     - for UI-only changes you can also point to a live backend, e.g. `?motis=https://api.transitous.org`
+
+### Irish service alerts and trip updates
+
+The example attaches NTA service alerts and trip updates to the same Irish timetable. For local development, the feed helper alternates requests using one dedicated token. It waits 65 seconds before each request, including the first one, and caches the two responses in memory. Local MOTIS instances can share this cache. The NTA sets its request limit per token. [Irish configuration](examples/ireland.yml) · [NTA fair usage policy](https://developer.nationaltransport.ie/usagepolicy)
+
+From the repository root, start the helper with a file containing one token on a single line. Keep the token outside the UI directory.
+
+```sh
+python3 tools/nta_dev_feeds.py < /path/to/nta-token
+```
+
+Place the Irish map extract (`region.osm.pbf`), the NTA timetable (`GTFS_All.zip`) and the MOTIS `tiles-profiles` directory in the import directory. Run the following commands there with `motis` on your path. [NTA timetable](https://www.transportforireland.ie/transitData/Data/GTFS_All.zip)
+
+```sh
+motis import -c /path/to/motis/docs/examples/ireland.yml
+motis server
+```
+
+Open the dev UI at [localhost:5173](http://localhost:5173/?motis=18765). The information icon beside an affected departure opens the notice. Journey details also show alerts for the selected service and stops.

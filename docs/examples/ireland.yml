@@ -1,0 +1,19 @@
+server:
+  host: 127.0.0.1
+  port: 18765
+  data_attribution_link: https://developer.nationaltransport.ie/usagepolicy
+osm: region.osm.pbf
+street_routing: true
+osr_footpath: true
+geocoding: true
+tiles:
+  profile: tiles-profiles/full.lua
+  db_size: 17179869184
+timetable:
+  update_interval: 65
+  datasets:
+    ie:
+      path: GTFS_All.zip
+      rt:
+        - url: http://127.0.0.1:18766/TripUpdates
+        - url: http://127.0.0.1:18766/alerts

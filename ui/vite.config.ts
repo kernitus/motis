@@ -6,7 +6,7 @@ export default defineConfig({
 		include: ['src/**/*.{test,spec}.{js,ts}']
 	},
 	server: {
-		fs: { strict: false },
+		fs: { allow: ['api/dist'] },
 		proxy: {
 			'/mapterhorn/': {
 				changeOrigin: true,
