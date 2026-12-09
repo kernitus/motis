@@ -192,7 +192,8 @@ n::routing::query meta_router::get_base_query(
                                                  query_.arriveBy_),
           .fastest_direct_ = fastest_direct_ == ep::kInfinityDuration
                                  ? std::nullopt
-                                 : std::optional{fastest_direct_}};
+                                 : std::optional{fastest_direct_},
+          .allowed_providers_ = start_time_.allowed_providers_};
 }
 
 std::vector<meta_router::routing_result> meta_router::search_interval(

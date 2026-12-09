@@ -1,6 +1,12 @@
 #include "motis/tag_lookup.h"
 
+#include <algorithm>
 #include <ctime>
+#include <tuple>
+
+#include "boost/url/encode.hpp"
+#include "boost/url/pct_string_view.hpp"
+#include "boost/url/rfc/unreserved_chars.hpp"
 
 #include "fmt/chrono.h"
 #include "fmt/core.h"
@@ -130,6 +136,56 @@ std::string tag_lookup::route_id(n::rt::run_stop s,
                                  n::event_type const ev_type) const {
   return fmt::format("{}_{}", get_tag(s.fr_->id().src_),
                      s.get_route_id(ev_type));
+}
+
+std::optional<std::string> tag_lookup::agency_id(n::timetable const& tt,
+                                                 n::provider const& p) const {
+  if (p.src_ == n::source_idx_t::invalid() || p.src_ >= src_to_tag_.size() ||
+      p.id_ == n::string_idx_t::invalid()) {
+    return std::nullopt;
+  }
+  // Keep the comma separator in allowedAgencies unambiguous for any ID.
+  auto const encode = [](std::string_view s) {
+    return boost::urls::encode(s, boost::urls::unreserved_chars);
+  };
+  return fmt::format("{}_{}", encode(get_tag(p.src_)),
+                     encode(tt.strings_.get(p.id_)));
+}
+
+std::vector<n::provider_idx_t> tag_lookup::resolve_agencies(
+    n::timetable const& tt,
+    std::optional<std::vector<std::string>> const& ids) const {
+  auto result = std::vector<n::provider_idx_t>{};
+  if (!ids.has_value()) {
+    return result;
+  }
+  utl::verify<net::bad_request_exception>(
+      !ids->empty(), "allowedAgencies must contain an operator ID");
+  for (auto const& id : *ids) {
+    auto const [tag, agency] = split_tag_id(id);
+    auto const tag_encoded = boost::urls::make_pct_string_view(tag);
+    auto const agency_encoded = boost::urls::make_pct_string_view(agency);
+    utl::verify<net::bad_request_exception>(
+        id.contains('_') && tag_encoded && agency_encoded,
+        "invalid operator ID {:?}", id);
+    auto const src = get_src(tag_encoded->decode());
+    auto const agency_idx = tt.strings_.find(agency_encoded->decode());
+    utl::verify<net::bad_request_exception>(
+        src != n::source_idx_t::invalid() && agency_idx.has_value(),
+        "unknown operator ID {:?}", id);
+    auto const matches = std::ranges::equal_range(
+        tt.provider_id_to_idx_, std::tuple{src, *agency_idx}, {},
+        [&](n::provider_idx_t const i) {
+          auto const& p = tt.providers_[i];
+          return std::tuple{p.src_, p.id_};
+        });
+    utl::verify<net::bad_request_exception>(!matches.empty(),
+                                            "unknown operator ID {:?}", id);
+    result.insert(end(result), matches.begin(), matches.end());
+  }
+  std::ranges::sort(result);
+  result.erase(std::unique(begin(result), end(result)), end(result));
+  return result;
 }
 
 std::string tag_lookup::get_trip_id(nigiri::timetable const& tt,

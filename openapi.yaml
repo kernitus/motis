@@ -36,6 +36,32 @@ servers:
   - url: http://localhost:8080
     description: Local MOTIS server
 paths:
+  /api/v6/agencies:
+    get:
+      tags:
+        - timetable
+      summary: Lists the operators in the loaded timetable.
+      operationId: agencies
+      parameters:
+        - name: language
+          in: query
+          required: false
+          description: Language tags for translated operator names.
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+      responses:
+        '200':
+          description: Operators sorted by name and ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Agency'
+
   /api/v6/plan:
     get:
       tags:
@@ -407,6 +433,20 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/Mode'
+          explode: false
+
+        - name: allowedAgencies
+          in: query
+          required: false
+          description: |
+            Restrict transit routing to these operator IDs from `/api/v6/agencies`.
+            Operators may share a feed, and journeys may transfer between selected operators.
+            Omit to use all operators. For subsequent pages, send the same selection.
+          schema:
+            type: array
+            minItems: 1
+            items:
+              type: string
           explode: false
 
         - name: directModes
@@ -2585,6 +2625,18 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: allowedAgencies
+          in: query
+          required: false
+          description: |
+            Restrict alternative transit legs to these operator IDs from `/api/v6/agencies`.
+            Omit to consider all operators.
+          schema:
+            type: array
+            minItems: 1
+            items:
+              type: string
+          explode: false
         - name: requireBikeTransport
           in: query
           required: false
@@ -3834,6 +3886,19 @@ paths:
 
 components:
   schemas:
+    Agency:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: Feed-scoped operator ID to use with the journey planner.
+        name:
+          type: string
+          description: Display name of the operator.
+
     Mode:
       description: |
         # Street modes
@@ -5492,6 +5557,9 @@ components:
           type: string
         agencyId:
           type: string
+        scopedAgencyId:
+          type: string
+          description: Feed-scoped operator ID used by `/api/v6/agencies`.
         tripId:
           type: string
         routeShortName:

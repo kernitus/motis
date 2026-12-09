@@ -37,7 +37,7 @@
 [nigiri]
   url=git@github.com:kernitus/nigiri.git
   branch=dev
-  commit=72650e338e5ec5d24e170d608c1c24aa50c3c7f9
+  commit=4d11f324ba5b6f23260b39977c8922ca434106aa
 [openapi-cpp]
   url=git@github.com:triptix-tech/openapi-cpp.git
   branch=master

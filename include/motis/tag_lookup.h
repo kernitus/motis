@@ -1,8 +1,10 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "cista/memory_holder.h"
 
@@ -32,6 +34,11 @@ struct tag_lookup {
                  nigiri::rt::run_stop,
                  nigiri::event_type) const;
   std::string route_id(nigiri::rt::run_stop, nigiri::event_type) const;
+  std::optional<std::string> agency_id(nigiri::timetable const&,
+                                       nigiri::provider const&) const;
+  std::vector<nigiri::provider_idx_t> resolve_agencies(
+      nigiri::timetable const&,
+      std::optional<std::vector<std::string>> const&) const;
   std::string get_trip_id(nigiri::timetable const&,
                           nigiri::rt::run_stop,
                           nigiri::event_type) const;

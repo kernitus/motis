@@ -25,6 +25,7 @@
 #include "nigiri/common/split_duration.h"
 #include "nigiri/routing/journey.h"
 #include "nigiri/routing/leg_alternatives.h"
+#include "nigiri/routing/provider_filter.h"
 #include "nigiri/rt/frun.h"
 #include "nigiri/rt/gtfsrt_resolve_run.h"
 #include "nigiri/rt/service_alert.h"
@@ -563,6 +564,20 @@ api::Itinerary journey_to_response(
             auto const exit_stop = fr[common_stops.to_ - 1U];
             auto const color = enter_stop.get_route_color(n::event_type::kDep);
             auto const& agency = enter_stop.get_provider(n::event_type::kDep);
+            auto const scoped_agency_id = [&]() -> std::optional<std::string> {
+              if (auto id = tags.agency_id(tt, agency); id.has_value()) {
+                return id;
+              }
+              auto const providers =
+                  n::routing::transport_providers(tt, rtt, fr);
+              auto const section =
+                  providers.size() == 1U ? 0U : enter_stop.stop_idx_;
+              if (section >= providers.size() ||
+                  providers[section] == n::provider_idx_t::invalid()) {
+                return std::nullopt;
+              }
+              return tags.agency_id(tt, tt.providers_[providers[section]]);
+            }();
             auto const fare_indices = get_fare_indices(fares, j_leg);
 
             auto const check_flag_enter_exit = [&](n::route_flag const f) {
@@ -644,6 +659,7 @@ api::Itinerary journey_to_response(
                     std::string{tt.translate(lang, agency.fare_url_)},
                 .agencyId_ =
                     std::string{tt.strings_.try_get(agency.id_).value_or("?")},
+                .scopedAgencyId_ = scoped_agency_id,
                 .tripId_ = tags.id(tt, enter_stop, n::event_type::kDep),
                 .routeShortName_ = {std::string{
                     api_version > 3

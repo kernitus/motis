@@ -17,6 +17,7 @@
 #include "motis/endpoints/routing.h"
 #include "motis/endpoints/stop_times.h"
 #include "motis/itinerary_id.h"
+#include "motis/tag_lookup.h"
 #include "motis/timetable/modes_to_clasz_mask.h"
 #include "motis/timetable/transfer_time_settings.h"
 
@@ -82,7 +83,8 @@ api::Itinerary refresh_itinerary::operator()(
       query.requireCarTransport_, query.noCompulsoryReservation_,
       get_profile_idx(query.useRoutedTransfers_, query.requireCarTransport_,
                       query.pedestrianProfile_),
-      make_capped_first_last_mile_options(*this, query));
+      make_capped_first_last_mile_options(*this, query),
+      tags_.resolve_agencies(tt_, query.allowedAgencies_));
 }
 
 api::Itinerary refresh_itinerary_post::operator()(
@@ -113,7 +115,8 @@ api::Itinerary refresh_itinerary_post::operator()(
       query.requireCarTransport_, query.noCompulsoryReservation_,
       get_profile_idx(query.useRoutedTransfers_, query.requireCarTransport_,
                       query.pedestrianProfile_),
-      make_capped_first_last_mile_options(*this, query));
+      make_capped_first_last_mile_options(*this, query),
+      tags_.resolve_agencies(tt_, query.allowedAgencies_));
 }
 
 }  // namespace motis::ep

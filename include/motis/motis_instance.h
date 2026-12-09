@@ -11,6 +11,7 @@
 
 #include "motis/endpoints/adr/geocode.h"
 #include "motis/endpoints/adr/reverse_geocode.h"
+#include "motis/endpoints/agencies.h"
 #include "motis/endpoints/elevators.h"
 #include "motis/endpoints/graph.h"
 #include "motis/endpoints/gtfsrt.h"
@@ -114,6 +115,7 @@ struct motis_instance {
     GET<ep::routing>("/api/v4/plan", d);
     GET<ep::routing>("/api/v5/plan", d);
     GET<ep::routing>("/api/v6/plan", d);
+    GET<ep::agencies>("/api/v6/agencies", d);
     GET<ep::stop_times>("/api/v1/stoptimes", d);
     GET<ep::stop_times>("/api/v4/stoptimes", d);
     GET<ep::stop_times>("/api/v5/stoptimes", d);

@@ -689,7 +689,8 @@ api::Itinerary reconstruct_itinerary(
     bool const require_car_transport,
     bool const no_compulsory_reservation,
     n::profile_idx_t const prf_idx,
-    first_last_mile_options const& flm) {
+    first_last_mile_options const& flm,
+    std::vector<n::provider_idx_t> const& allowed_providers) {
   struct leg {
     leg_hint input_;
 
@@ -904,7 +905,8 @@ api::Itinerary reconstruct_itinerary(
                           .allowed_claszes_ = allowed_claszes,
                           .required_filters_ = get_required_filters(
                               require_bike_transport, require_car_transport,
-                              no_compulsory_reservation)},
+                              no_compulsory_reservation),
+                          .allowed_providers_ = allowed_providers},
         has_prev_transit ? change_location(*legs[i - 2U].transit_, true)
                          : n::location_idx_t::invalid(),
         has_next_transit ? change_location(*legs[i + 2U].transit_, false)

@@ -78,6 +78,7 @@ api::Itinerary reconstruct_itinerary(
     bool no_compulsory_reservation = false,
     nigiri::profile_idx_t prf_idx = 0U,
     first_last_mile_options const& flm =
-        make_first_last_mile_options(api::refreshItinerary_params{}));
+        make_first_last_mile_options(api::refreshItinerary_params{}),
+    std::vector<nigiri::provider_idx_t> const& allowed_providers = {});
 
 }  // namespace motis

@@ -829,6 +829,10 @@ api::plan_response routing::route(api::plan_params const& query,
            *query.maxItineraries_ >= query.numItineraries_),
       "maxItineraries={} < numItineraries={}",
       query.maxItineraries_.value_or(0), query.numItineraries_);
+  utl::verify<net::bad_request_exception>(
+      !query.allowedAgencies_.has_value() ||
+          (tt_ != nullptr && tags_ != nullptr),
+      "operator selection requires a timetable");
 
   auto const rt = std::atomic_load(&rt_);
   // `rtt` is used for routing/sorting/windowing:
@@ -919,7 +923,11 @@ api::plan_response routing::route(api::plan_params const& query,
   auto const detailed_transfers =
       query.detailedTransfers_.value_or(query.detailedLegs_);
 
-  auto const [start_time, t] = get_start_time(query, tt_);
+  auto [start_time, t] = get_start_time(query, tt_);
+  if (query.allowedAgencies_.has_value()) {
+    start_time.allowed_providers_ =
+        tags_->resolve_agencies(*tt_, query.allowedAgencies_);
+  }
 
   UTL_START_TIMING(direct);
   auto [direct, fastest_direct] =
@@ -1114,7 +1122,8 @@ api::plan_response routing::route(api::plan_params const& query,
                                : std::optional{fastest_direct},
         .fastest_direct_factor_ = query.fastestDirectFactor_,
         .slow_direct_ = query.slowDirect_,
-        .fastest_slow_direct_factor_ = query.fastestSlowDirectFactor_};
+        .fastest_slow_direct_factor_ = query.fastestSlowDirectFactor_,
+        .allowed_providers_ = std::move(start_time.allowed_providers_)};
     remove_slower_than_fastest_direct(q);
     UTL_STOP_TIMING(query_preparation);
 
@@ -1127,7 +1136,10 @@ api::plan_response routing::route(api::plan_params const& query,
                {"n_td_dest_offsets", q.td_dest_.size()}};
 
     auto r = n::routing::routing_result{};
-    auto algorithm = query.algorithm_;
+    auto algorithm = query.algorithm_ == api::algorithmEnum::TB &&
+                             !q.allowed_providers_.empty()
+                         ? api::algorithmEnum::RAPTOR
+                         : query.algorithm_;
     auto search_state = n::routing::search_state{};
     auto gpu_journeys = std::optional<std::vector<n::routing::journey>>{};
 #if defined(NIGIRI_CUDA)
