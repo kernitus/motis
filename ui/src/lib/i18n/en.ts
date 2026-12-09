@@ -33,6 +33,12 @@ const translations: Translations = {
 	removeViaStop: 'Remove via stop',
 	viaStayDuration: 'Minimum stay',
 	position: 'Position',
+	vehiclePosition: {
+		label: 'Vehicle position',
+		justSeen: 'Last seen just now',
+		lastSeen: (age) => `Last seen ${age}`,
+		near: (stop) => `Near ${stop}`
+	},
 	arrival: 'Arrival',
 	departure: 'Departure',
 	connections: 'Connections',

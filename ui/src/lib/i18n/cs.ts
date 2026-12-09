@@ -33,6 +33,12 @@ const translations: Translations = {
 	removeViaStop: 'Odebrat mezizastávku',
 	viaStayDuration: 'Minimální pobyt',
 	position: 'Pozice',
+	vehiclePosition: {
+		label: 'Poloha vozidla',
+		justSeen: 'Poloha nahlášena právě teď',
+		lastSeen: (age) => `Poloha nahlášena ${age}`,
+		near: (stop) => `Poblíž zastávky ${stop}`
+	},
 	arrival: 'Příjezd',
 	departure: 'Odjezd',
 	duration: 'Čas cesty',

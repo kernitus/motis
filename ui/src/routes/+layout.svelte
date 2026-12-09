@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { browser } from '$app/environment';
 	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
+	import { Tooltip } from 'bits-ui';
 
 	const { children } = $props();
 
@@ -15,5 +16,7 @@
 </script>
 
 <QueryClientProvider client={queryClient}>
-	{@render children()}
+	<Tooltip.Provider delayDuration={250}>
+		{@render children()}
+	</Tooltip.Provider>
 </QueryClientProvider>

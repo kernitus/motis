@@ -33,6 +33,12 @@ const translations: Translations = {
 	removeViaStop: 'Премахни междинната спирка',
 	viaStayDuration: 'Минимален престой',
 	position: 'местоположение',
+	vehiclePosition: {
+		label: 'Местоположение на превозното средство',
+		justSeen: 'Местоположението е отчетено току-що',
+		lastSeen: (age) => `Местоположението е отчетено ${age}`,
+		near: (stop) => `Близо до ${stop}`
+	},
 	arrival: 'Пристигане',
 	departure: 'Заминаване',
 	duration: 'Продължителност',

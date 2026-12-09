@@ -16,7 +16,8 @@
 		Leg,
 		Mode,
 		Place,
-		StepInstruction
+		StepInstruction,
+		VehiclePosition
 	} from '@motis-project/motis-client';
 	import Time from '$lib/Time.svelte';
 	import DaySeparator from '$lib/DaySeparator.svelte';
@@ -45,6 +46,7 @@
 	let legs = $derived<Leg[]>(itinerary.legs);
 
 	const lastLeg = $derived(legs.findLast(isRelevantLeg));
+	const hasVehiclePositions = $derived(legs.some((leg) => leg.vehiclePosition));
 
 	const dayOffset = (t: string, ref: string, tz: string | undefined): number => {
 		const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -123,7 +125,8 @@
 	mode: Mode,
 	isStartOrEnd: number,
 	prevScheduledTimestamp: string | undefined,
-	hidePlatform?: boolean
+	hidePlatform?: boolean,
+	vehiclePosition?: VehiclePosition
 )}
 	{@const textColor = isStartOrEnd == 0 ? '' : 'font-semibold'}
 	<DaySeparator
@@ -133,9 +136,27 @@
 		timeZone={p.tz}
 	/>
 	<div class="flex items-baseline w-full {textColor}">
-		<div class="grid shrink-0 grid-cols-[3.5rem_5.25rem] md:grid-cols-[4rem_5.5rem] tabular-nums">
-			<Time variant="schedule" timeZone={p.tz} {isRealtime} {timestamp} {scheduledTimestamp} />
-			<Time variant="realtime" timeZone={p.tz} {isRealtime} {timestamp} {scheduledTimestamp} />
+		<div
+			class="grid shrink-0 tabular-nums {hasVehiclePositions
+				? 'grid-cols-[3.5rem_6.25rem] md:grid-cols-[4rem_6.5rem]'
+				: 'grid-cols-[3.5rem_5.25rem] md:grid-cols-[4rem_5.5rem]'}"
+		>
+			<Time
+				variant="schedule"
+				timeZone={p.tz}
+				{isRealtime}
+				{timestamp}
+				{scheduledTimestamp}
+				vehiclePosition={isRealtime ? undefined : vehiclePosition}
+			/>
+			<Time
+				variant="realtime"
+				timeZone={p.tz}
+				{isRealtime}
+				{timestamp}
+				{scheduledTimestamp}
+				vehiclePosition={isRealtime ? vehiclePosition : undefined}
+			/>
 		</div>
 		<div class="min-w-0 flex-1">
 			{#if p.stopId}
@@ -379,7 +400,9 @@
 					l.from,
 					l.mode,
 					-1,
-					pred?.scheduledEndTime
+					pred?.scheduledEndTime,
+					false,
+					l.vehiclePosition
 				)}
 				<div class="flex items-center">
 					<ArrowRight class="stroke-muted-foreground size-4" />

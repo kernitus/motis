@@ -112,6 +112,7 @@
 		{#each r.stopTimes as stopTime, i (i)}
 			{@const timestamp = arriveBy ? stopTime.place.arrival! : stopTime.place.departure!}
 			{@const scheduledTimestamp = scheduledTimestampOf(stopTime)}
+			{@const vehiclePosition = stopTime.tripCancelled ? undefined : stopTime.vehiclePosition}
 			{@const realtime = isRealtime(
 				arriveBy ? stopTime.place.arrivalTimestampReason : stopTime.place.departureTimestampReason,
 				stopTime.realTime
@@ -127,13 +128,14 @@
 			<div
 				class="gap-y-2 p-3 w-full text-base grid grid-cols-[auto_1fr] border-b duration-500 ease-out transition-all"
 			>
-				<div class="flex flex-col w-24">
+				<div class="flex flex-col w-28">
 					<Time
 						variant="schedule"
 						timeZone={stopTime.place.tz}
 						isRealtime={realtime}
 						{timestamp}
 						{scheduledTimestamp}
+						vehiclePosition={realtime ? undefined : vehiclePosition}
 					/>
 					<Time
 						variant="realtime"
@@ -141,6 +143,7 @@
 						isRealtime={realtime}
 						{timestamp}
 						{scheduledTimestamp}
+						vehiclePosition={realtime ? vehiclePosition : undefined}
 					/>
 				</div>
 				<div class="flex-col text-base">
@@ -177,7 +180,7 @@
 					</div>
 				</div>
 				{#if stopTime.pickupDropoffType == 'NOT_ALLOWED'}
-					<div class="flex ml-24 items-center col-span-full text-destructive text-sm">
+					<div class="flex ml-28 items-center col-span-full text-destructive text-sm">
 						<CircleX class="stroke-destructive h-4 w-4" />
 						<span class="ml-1 leading-none">
 							{stopTime.tripCancelled

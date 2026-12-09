@@ -37,6 +37,12 @@ export type Translations = {
 	removeViaStop: string;
 	viaStayDuration: string;
 	position: string;
+	vehiclePosition: {
+		label: string;
+		justSeen: string;
+		lastSeen: (age: string) => string;
+		near: (stop: string) => string;
+	};
 	arrival: string;
 	departure: string;
 	myLocation: string;

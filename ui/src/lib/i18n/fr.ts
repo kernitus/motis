@@ -32,6 +32,12 @@ const translations: Translations = {
 	removeViaStop: "Supprimer l'arrêt intermédiaire",
 	viaStayDuration: 'Temps de correspondance minimum',
 	position: 'Position',
+	vehiclePosition: {
+		label: 'Position du véhicule',
+		justSeen: 'Position relevée à l’instant',
+		lastSeen: (age) => `Dernier relevé ${age}`,
+		near: (stop) => `Près de ${stop}`
+	},
 	arrival: 'Arrivée',
 	departure: 'Départ',
 	duration: 'Durée',
