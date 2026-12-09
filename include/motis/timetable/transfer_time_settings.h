@@ -6,11 +6,29 @@
 
 #include "motis-api/motis-api.h"
 
+#include "nigiri/routing/filter_mask.h"
 #include "nigiri/routing/transfer_time_settings.h"
 #include "nigiri/timetable.h"
 #include "nigiri/types.h"
 
 namespace motis {
+
+inline nigiri::routing::filter_mask_t get_required_filters(
+    bool const require_bike_transport,
+    bool const require_car_transport,
+    bool const no_compulsory_reservation) {
+  using namespace nigiri::routing;
+  return (require_bike_transport ? kBikeSections : 0U) |
+         (require_car_transport ? kCarSections : 0U) |
+         (no_compulsory_reservation ? kNoCompulsoryReservationSections : 0U);
+}
+
+template <typename Query>
+nigiri::routing::filter_mask_t get_required_filters(Query const& query) {
+  return get_required_filters(query.requireBikeTransport_,
+                              query.requireCarTransport_,
+                              query.noCompulsoryReservation_);
+}
 
 template <typename Query>
 bool use_routed_transfers(Query const& query) {
