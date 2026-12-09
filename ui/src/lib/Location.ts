@@ -1,5 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Match } from '@motis-project/motis-client';
+import { lngLatToStr } from '$lib/lngLatToStr';
 
 const COORD_LVL_REGEX = /^([+-]?\d+(\.\d+)?)\s*,\s*([+-]?\d+(\.\d+)?)\s*,\s*([+-]?\d+(\.\d+)?)$/;
 const COORD_REGEX = /^([+-]?\d+(\.\d+)?)\s*,\s*([+-]?\d+(\.\d+)?)$/;
@@ -8,6 +9,14 @@ export type Location = {
 	label: string;
 	match?: Match;
 };
+
+export function toPlaceString(match: Match): string {
+	if (match.type === 'STOP') {
+		return match.id;
+	}
+	const pos = lngLatToStr(match);
+	return match.level ? `${pos},${match.level}` : pos;
+}
 
 export const parseCoordinatesToLocation = (str?: string): Location | undefined => {
 	if (!str) {

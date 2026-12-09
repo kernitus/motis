@@ -17,7 +17,7 @@
 	import Map from '$lib/map/Map.svelte';
 	import Control from '$lib/map/Control.svelte';
 	import SearchMask from '$lib/SearchMask.svelte';
-	import { parseLocation, posToLocation, type Location } from '$lib/Location';
+	import { parseLocation, posToLocation, toPlaceString, type Location } from '$lib/Location';
 	import { Card } from '$lib/components/ui/card';
 	import {
 		initial,
@@ -584,16 +584,6 @@
 		errorCode: undefined
 	});
 
-	const toPlaceString = (l: Location) => {
-		if (l.match?.type === 'STOP') {
-			return l.match.id;
-		} else if (l.match?.level) {
-			return `${lngLatToStr(l.match!)},${l.match.level}`;
-		} else {
-			return `${lngLatToStr(l.match!)}`;
-		}
-	};
-
 	// Stops go into the query as a plain ID, so the URL alone would not say where
 	// they are and the marker could not be restored after a reload.
 	const toPosString = (l: Location | undefined) =>
@@ -622,8 +612,8 @@
 			? ({
 					query: omitDefaults({
 						time: time.toISOString(),
-						fromPlace: toPlaceString(from),
-						toPlace: toPlaceString(to),
+						fromPlace: toPlaceString(from.match),
+						toPlace: toPlaceString(to.match),
 						arriveBy,
 						timetableView,
 						searchWindow,
@@ -726,7 +716,7 @@
 		one?.match && !isochronesAdvancedOptionsOpen
 			? ({
 					query: {
-						one: toPlaceString(one),
+						one: toPlaceString(one.match),
 						maxTravelTime: Math.ceil(maxTravelTime / 60),
 						time: time.toISOString(),
 						transitModes: queryTransitModes,

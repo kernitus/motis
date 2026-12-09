@@ -40,6 +40,8 @@
 		noCompulsoryReservation = $bindable(),
 		transitModes = $bindable(),
 		allowedAgencies = $bindable(undefined),
+		fromPlace,
+		toPlace,
 		maxTransfers = $bindable(),
 		maxTravelTime = $bindable(undefined),
 		possibleMaxTravelTimes = [],
@@ -87,6 +89,8 @@
 		noCompulsoryReservation: boolean;
 		transitModes: TransitMode[];
 		allowedAgencies?: string[];
+		fromPlace?: string;
+		toPlace?: string;
 		maxTransfers: number;
 		maxTravelTime: number | undefined;
 		possibleMaxTravelTimes?: NumberSelectOption[];
@@ -125,6 +129,18 @@
 		additionalComponents?: Snippet;
 		pedestrianProfile: PedestrianProfile;
 	} = $props();
+	// Null means unrestricted. An empty draft is discarded when Options closes.
+	let operatorSelection = $state<string[] | null>(null);
+
+	function setOpen(open: boolean) {
+		if (open) {
+			operatorSelection = allowedAgencies?.length ? allowedAgencies : null;
+		} else if (allowedAgencies !== undefined && operatorSelection?.length !== 0) {
+			allowedAgencies = operatorSelection ?? [];
+		}
+		advancedOptionsOpen = open;
+	}
+
 	const possibleMaxTransfers = [...Array(defaultQuery.maxTransfers + 1).keys()].map((i) => ({
 		value: i.toString(),
 		label: i.toString()
@@ -192,7 +208,7 @@
 {#snippet optionsContent()}
 	<TransitModeSelect bind:transitModes />
 	{#if allowedAgencies !== undefined}
-		<OperatorSelect bind:selected={allowedAgencies} />
+		<OperatorSelect bind:selected={operatorSelection} {fromPlace} {toPlace} />
 	{/if}
 
 	<div class="space-y-2">
@@ -460,7 +476,7 @@
 	{/if}
 {/snippet}
 
-<Dialog.Root bind:open={advancedOptionsOpen}>
+<Dialog.Root bind:open={() => advancedOptionsOpen, setOpen}>
 	<Dialog.Trigger class={buttonVariants({ variant: 'ghost' })}>
 		{t.advancedSearchOptions}
 	</Dialog.Trigger>

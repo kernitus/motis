@@ -14,7 +14,7 @@
 	import AddressTypeahead from '$lib/AddressTypeahead.svelte';
 	import AdvancedOptions from '$lib/AdvancedOptions.svelte';
 	import DateInput from '$lib/DateInput.svelte';
-	import { posToLocation, type Location } from '$lib/Location';
+	import { posToLocation, toPlaceString, type Location } from '$lib/Location';
 	import type { PrePostDirectMode } from '$lib/Modes';
 	import DepartureArrivalSwitch from '$lib/DepartureArrivalSwitch.svelte';
 
@@ -181,6 +181,8 @@
 		<DepartureArrivalSwitch bind:arriveBy />
 		<AdvancedOptions
 			{serverConfig}
+			fromPlace={from.match ? toPlaceString(from.match) : undefined}
+			toPlace={to.match ? toPlaceString(to.match) : undefined}
 			bind:advancedOptionsOpen
 			bind:useRoutedTransfers
 			bind:wheelchair={

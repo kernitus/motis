@@ -77,12 +77,26 @@ const translations: Translations = {
 		label: 'Opérateurs',
 		all: 'Tous les opérateurs',
 		search: 'Rechercher un opérateur',
-		reset: 'Utiliser tous les opérateurs',
+		selectAll: 'Tout sélectionner',
+		deselectAll: 'Tout désélectionner',
+		removeFilter: 'Supprimer le filtre des opérateurs',
+		noSelection: 'Aucun opérateur sélectionné',
+		emptyDraft:
+			'Choisissez un opérateur ou fermez les options pour conserver votre sélection précédente.',
+		choose: 'Choisissez des opérateurs pour limiter la recherche d’itinéraires.',
+		nearby: 'Opérateurs à proximité',
+		showNearby: 'Afficher les opérateurs à proximité',
+		worldwide: 'Recherche mondiale',
+		searchWorldwide: 'Rechercher parmi tous les opérateurs',
+		typeToSearch: 'Saisissez un nom ou un identifiant pour rechercher parmi tous les opérateurs.',
+		refine:
+			'Les 50 premiers résultats sont affichés. Affinez votre recherche pour en voir d’autres.',
+		selectedOutside: 'Sélection hors de ces résultats',
 		loading: 'Chargement des opérateurs',
 		error: 'Impossible de charger les opérateurs.',
 		retry: 'Réessayer',
 		noMatches: 'Aucun opérateur correspondant.',
-		none: 'Aucun opérateur disponible.'
+		noneNearby: 'Aucun opérateur trouvé à proximité du départ ou de la destination.'
 	},
 	selectElevationCosts: 'Éviter les pentes',
 	wheelchair: 'Correspondances accessibles uniquement',
