@@ -15,8 +15,8 @@ test('operator selection survives searching the list, paging and reloading the j
 		route.fulfill({
 			json: [
 				{ id: 'test_1', name: 'Bús na Cathrach' },
-				{ id: 'test_2', name: 'Regional Transport' },
-				{ id: regionalId, name: 'Regional Transport' }
+				{ id: 'test_2', name: 'Go-Ahead Ireland' },
+				{ id: regionalId, name: 'Go-Ahead Ireland' }
 			]
 		})
 	);
@@ -49,16 +49,20 @@ test('operator selection survives searching the list, paging and reloading the j
 	await expect(operators).toContainText('All operators');
 	await operators.press('Enter');
 	const filter = dialog.getByRole('searchbox', { name: 'Find an operator' });
-	const regional = dialog.getByRole('checkbox', { name: `Regional Transport ${regionalId}` });
+	const regional = dialog.getByRole('checkbox', { name: `Go-Ahead Ireland ${regionalId}` });
 	await filter.fill('bus na');
 	await dialog.getByRole('checkbox', { name: 'Bús na Cathrach' }).check();
 	await filter.fill('test_3');
 	await expect(dialog.getByRole('checkbox')).toHaveCount(1);
 	await regional.press('Space');
-	await filter.fill('Regional');
-	await expect(
-		dialog.getByRole('checkbox', { name: 'Regional Transport test_2' })
-	).not.toBeChecked();
+	for (const query of ['go ahead', 'goahead', 'Go-Ahead', 'Go‑Ahead']) {
+		await filter.fill(query);
+		await expect(dialog.getByRole('checkbox')).toHaveCount(2);
+		await expect(
+			dialog.getByRole('checkbox', { name: 'Go-Ahead Ireland test_2' })
+		).not.toBeChecked();
+		await expect(regional).toBeChecked();
+	}
 	await filter.clear();
 	await expect(dialog.getByRole('checkbox', { name: 'Bús na Cathrach' })).toBeChecked();
 	await expect(regional).toBeChecked();

@@ -44,10 +44,10 @@
 	const normalise = (value: string) =>
 		value
 			.normalize('NFD')
-			.replace(/\p{Diacritic}/gu, '')
+			.replace(/[\s\p{Dash_Punctuation}\p{Diacritic}]/gu, '')
 			.toLocaleLowerCase();
 	const matches = $derived.by(() => {
-		const query = normalise(filter.trim());
+		const query = normalise(filter);
 		return options.filter(
 			({ id, name }) => normalise(name).includes(query) || normalise(id).includes(query)
 		);
