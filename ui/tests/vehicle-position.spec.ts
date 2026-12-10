@@ -29,7 +29,8 @@ const position = {
 	lon: -6.24567,
 	stopName: 'Airport',
 	status: 'IN_TRANSIT_TO',
-	nearbyStopName: 'Market Street'
+	nearbyStopName: 'Market Street',
+	nearbyStreetName: 'Museum Road'
 };
 
 async function openBoard(page: Page) {
@@ -60,6 +61,12 @@ async function openBoard(page: Page) {
 					},
 					{
 						...predicted,
+						tripId: 'coordinates-only',
+						displayName: '20',
+						vehiclePosition: { ...position, nearbyStopName: undefined, nearbyStreetName: undefined }
+					},
+					{
+						...predicted,
 						tripId: 'future-observation',
 						displayName: '19',
 						vehiclePosition: { ...position, observedAt: arrival }
@@ -76,13 +83,15 @@ test('shows the age and place of an observation on hover and keyboard focus', as
 	await page.clock.install({ time: new Date(now) });
 	await openBoard(page);
 	const icons = page.getByRole('button', { name: 'Vehicle position' });
-	await expect(icons).toHaveCount(2);
-	const [tracked, scheduled] = [icons.first(), icons.last()];
+	await expect(icons).toHaveCount(3);
+	const tracked = icons.first();
+	const street = icons.nth(1);
 	await expect(tracked.locator('..')).toContainText(/(?:00|24):05/);
 	await tracked.hover();
 	const tooltip = page.getByRole('tooltip');
 	await expect(tooltip).toContainText(/Last seen 2 min\.? ago/);
 	await expect(tooltip).toContainText('Near Market Street');
+	await expect(tooltip).not.toContainText('Museum Road');
 	await expect(tooltip).toContainText('23:59');
 	await expect(tooltip).not.toContainText('Airport');
 	await tooltip.hover();
@@ -91,12 +100,15 @@ test('shows the age and place of an observation on hover and keyboard focus', as
 	await expect(tooltip).toBeHidden();
 
 	await page.keyboard.press('Tab');
-	await scheduled.focus();
-	await expect(scheduled).toBeFocused();
+	await street.focus();
+	await expect(street).toBeFocused();
+	await expect(tooltip).toContainText('Near Museum Road');
+	await expect(tooltip).not.toContainText('Airport');
+	await icons.last().focus();
 	await expect(tooltip).toContainText('53.35567, -6.24567');
 	await expect(tooltip).not.toContainText('Airport');
 
-	const icon = scheduled.locator('svg');
+	const icon = icons.last().locator('svg');
 	const initialColour = await icon.evaluate((element) => getComputedStyle(element).stroke);
 	await page.clock.fastForward(60_000);
 	const stale = page.getByRole('button', { name: 'Stale GPS report' }).last();

@@ -28,6 +28,7 @@
 		$props();
 	let open = $state(false);
 	const observedAt = $derived(new Date(position.observedAt));
+	const nearbyName = $derived(position.nearbyStopName || position.nearbyStreetName);
 	const age = $derived($now - observedAt.getTime());
 	const stale = $derived(age >= staleAfter);
 	const valid = $derived(
@@ -95,8 +96,8 @@
 						{offset ? ' ' + offset : ''}
 					</time>
 					·
-					{position.nearbyStopName
-						? t.vehiclePosition.near(position.nearbyStopName)
+					{nearbyName
+						? t.vehiclePosition.near(nearbyName)
 						: `${coordinates.format(position.lat)}, ${coordinates.format(position.lon)}`}
 				</p>
 			</Tooltip.Content>

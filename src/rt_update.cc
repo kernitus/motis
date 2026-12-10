@@ -367,7 +367,8 @@ awaitable<void> update_rt(config const& c,
           ? std::optional<date::sys_seconds>{}
           : std::optional{date::floor<std::chrono::seconds>(
                 std::chrono::system_clock::now())};
-  auto vehicle_positions = positions.snapshot(*d.tt_, *rtt, *d.tags_, now);
+  auto vehicle_positions =
+      positions.snapshot(*d.tt_, *rtt, *d.tags_, now, d.w_.get(), d.l_.get());
   auto new_rt = std::make_shared<rt>(
       std::move(rtt), std::move(elevators), std::move(railviz_rt),
       std::move(vehicle_positions));
@@ -387,8 +388,9 @@ void apply_canned_rt_update(config const& c,
   d.metrics_->gpu_rt_timetable_.Set(finalize_rtt(*d.tt_, *rtt) ? 1.0 : 0.0);
 
   auto railviz_rt = std::make_unique<railviz_rt_index>(*d.tt_, *rtt);
-  auto vehicle_positions =
-      positions.snapshot(*d.tt_, *rtt, *d.tags_, std::nullopt);
+  auto vehicle_positions = positions.snapshot(*d.tt_, *rtt, *d.tags_,
+                                               std::nullopt, d.w_.get(),
+                                               d.l_.get());
   auto new_rt = std::make_shared<rt>(
       std::move(rtt), std::move(d.rt_->e_), std::move(railviz_rt),
       std::move(vehicle_positions));

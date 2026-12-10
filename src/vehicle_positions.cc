@@ -13,6 +13,9 @@
 #include "nigiri/rt/gtfsrt_resolve_run.h"
 #include "nigiri/rt/rt_timetable.h"
 
+#include "osr/lookup.h"
+#include "osr/ways.h"
+
 #include "motis/tag_lookup.h"
 
 namespace n = nigiri;
@@ -26,6 +29,39 @@ namespace {
 constexpr auto kRetention = 30min;
 constexpr auto kClockSkew = 60s;
 constexpr auto kNearbyStopDistance = 150.0;
+constexpr auto kNearbyStreetDistance = 50.0;
+
+std::optional<std::string> nearby_street(osr::ways const& ways,
+                                         osr::lookup const& lookup,
+                                         geo::latlng const& position) {
+  auto closest = kNearbyStreetDistance;
+  auto closest_way = osr::way_idx_t::invalid();
+  lookup.find(
+      geo::box{position, kNearbyStreetDistance}, [&](osr::way_idx_t const way) {
+        auto const label = ways.way_names_[way];
+        auto const& properties = ways.r_->way_properties_[way];
+        if (label == osr::string_idx_t::invalid() ||
+            ways.strings_[label].view().empty() ||
+            ways.way_polylines_[way].size() < 2U ||
+            (!properties.is_car_accessible() &&
+             !properties.is_bus_accessible()) ||
+            properties.is_parking() || properties.is_elevator() ||
+            properties.is_platform_) {
+          return;
+        }
+        auto const distance =
+            geo::distance(position, lookup.project(way, position));
+        if (distance < closest || (distance == closest && way < closest_way &&
+                                   closest_way != osr::way_idx_t::invalid())) {
+          closest = distance;
+          closest_way = way;
+        }
+      });
+  if (closest_way == osr::way_idx_t::invalid()) {
+    return std::nullopt;
+  }
+  return std::string{ways.strings_[ways.way_names_[closest_way]].view()};
+}
 
 date::sys_seconds timestamp(std::uint64_t const seconds) {
   // Keep the value within the range of civil dates supported by date::year.
@@ -202,7 +238,9 @@ api::VehiclePosition to_response(n::timetable const& tt,
                                  n::rt_timetable const& rtt,
                                  tag_lookup const& tags,
                                  trip_instance const& trip,
-                                 report const& r) {
+                                 report const& r,
+                                 osr::ways const* ways,
+                                 osr::lookup const* lookup) {
   auto const& v = r.position_;
   auto const position =
       geo::latlng{v.position().latitude(), v.position().longitude()};
@@ -237,6 +275,9 @@ api::VehiclePosition to_response(n::timetable const& tt,
       response.stopId_ = tags.id(tt, location);
       response.stopName_ = std::string{stop.name({})};
     }
+  }
+  if (!response.nearbyStopName_ && ways != nullptr && lookup != nullptr) {
+    response.nearbyStreetName_ = nearby_street(*ways, *lookup, position);
   }
   if (v.has_current_stop_sequence()) {
     response.stopSequence_ = v.current_stop_sequence();
@@ -320,7 +361,9 @@ std::unique_ptr<vehicle_position_index> vehicle_position_updates::snapshot(
     n::timetable const& tt,
     n::rt_timetable const& rtt,
     tag_lookup const& tags,
-    std::optional<date::sys_seconds> const live_time) {
+    std::optional<date::sys_seconds> const live_time,
+    osr::ways const* ways,
+    osr::lookup const* lookup) {
   auto snapshot = std::make_unique<vehicle_position_index>();
   auto now = live_time.value_or(date::sys_seconds{});
   if (!live_time) {
@@ -389,7 +432,7 @@ std::unique_ptr<vehicle_position_index> vehicle_position_updates::snapshot(
         if (it == snapshot->by_trip_.end() ||
             *it->second.observedAt_ < report.observed_) {
           snapshot->by_trip_.insert_or_assign(
-              id, to_response(tt, rtt, tags, *trip, report));
+              id, to_response(tt, rtt, tags, *trip, report, ways, lookup));
         } else if (*it->second.observedAt_ == report.observed_ &&
                    (it->second.lat_ != report.position_.position().latitude() ||
                     it->second.lon_ !=

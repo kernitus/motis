@@ -40,7 +40,9 @@ struct vehicle_position_updates {
       nigiri::timetable const&,
       nigiri::rt_timetable const&,
       tag_lookup const&,
-      std::optional<date::sys_seconds> live_time);
+      std::optional<date::sys_seconds> live_time,
+      osr::ways const* = nullptr,
+      osr::lookup const* = nullptr);
 
 private:
   struct state;

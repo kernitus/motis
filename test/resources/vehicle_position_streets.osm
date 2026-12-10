@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="motis-test">
+  <node id="1" lat="53.35535" lon="-6.252"/>
+  <node id="2" lat="53.35535" lon="-6.248"/>
+  <node id="3" lat="53.35555" lon="-6.252"/>
+  <node id="4" lat="53.35555" lon="-6.248"/>
+  <node id="5" lat="53.35530" lon="-6.251"/>
+  <node id="6" lat="53.35530" lon="-6.249"/>
+  <node id="7" lat="53.35531" lon="-6.251"/>
+  <node id="8" lat="53.35531" lon="-6.249"/>
+  <node id="9" lat="53.36000" lon="-6.251"/>
+  <node id="10" lat="53.36000" lon="-6.249"/>
+  <node id="11" lat="53.36500" lon="-6.251"/>
+  <node id="12" lat="53.36500" lon="-6.249"/>
+  <node id="13" lat="53.355305" lon="-6.251"/>
+  <node id="14" lat="53.355305" lon="-6.249"/>
+  <way id="1">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Market Street"/>
+  </way>
+  <way id="2">
+    <nd ref="3"/>
+    <nd ref="4"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Bridge Street"/>
+  </way>
+  <way id="3">
+    <nd ref="5"/>
+    <nd ref="6"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Garden Walk"/>
+  </way>
+  <way id="4">
+    <nd ref="7"/>
+    <nd ref="8"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="5">
+    <nd ref="9"/>
+    <nd ref="10"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Square Road"/>
+  </way>
+  <way id="6">
+    <nd ref="11"/>
+    <nd ref="12"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="ref" v="R118"/>
+  </way>
+  <way id="7">
+    <nd ref="13"/>
+    <nd ref="14"/>
+    <tag k="railway" v="rail"/>
+    <tag k="name" v="Local Railway"/>
+  </way>
+</osm>

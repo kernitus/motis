@@ -291,3 +291,53 @@ TEST(motis, vehicle_position_observations) {
   d.rt_->vehicle_positions_ = build_snapshot(std::nullopt);
   EXPECT_FALSE(d.rt_->vehicle_positions_->find(kBus));
 }
+
+TEST(motis, vehicle_position_nearby_street) {
+  auto const cfg =
+      config{.osm_ = {"test/resources/vehicle_position_streets.osm.pbf"},
+             .timetable_ =
+                 config::timetable{.first_day_ = "2026-12-09",
+                                   .num_days_ = 1,
+                                   .datasets_ = {{"first", {.path_ = kGtfs}}}},
+             .street_routing_ = true};
+  auto const path = "test/data_vehicle_position_streets";
+  import(cfg, path);
+  auto d = data{path, cfg};
+  d.init_rtt(kDay);
+
+  auto const src = d.tags_->get_src("first");
+  auto const position_at = [&](float const latitude, bool const load_streets) {
+    auto updates = vehicle_position_updates{};
+    auto feed = new_feed(kObserved + 7s);
+    add_position(feed, "physical_bus", "bus", kObserved)
+        .mutable_position()
+        ->set_latitude(latitude);
+    updates.apply(src, 0, feed, std::nullopt);
+    return updates
+        .snapshot(*d.tt_, *d.rt_->rtt_, *d.tags_, std::nullopt,
+                  load_streets ? d.w_.get() : nullptr,
+                  load_streets ? d.l_.get() : nullptr)
+        ->find(kBus);
+  };
+
+  auto const near_road = position_at(53.35530F, true);
+  ASSERT_TRUE(near_road);
+  EXPECT_FALSE(near_road->nearbyStopName_);
+  EXPECT_EQ(near_road->nearbyStreetName_, "Market Street");
+
+  auto const near_stop = position_at(53.36F, true);
+  ASSERT_TRUE(near_stop);
+  EXPECT_EQ(near_stop->nearbyStopName_, "Square");
+  EXPECT_FALSE(near_stop->nearbyStreetName_);
+
+  auto const designation = position_at(53.365F, true);
+  ASSERT_TRUE(designation);
+  EXPECT_EQ(designation->nearbyStreetName_, "R118");
+
+  for (auto const& missing :
+       {position_at(53.35475F, true), position_at(53.35530F, false)}) {
+    ASSERT_TRUE(missing);
+    EXPECT_FALSE(missing->nearbyStopName_);
+    EXPECT_FALSE(missing->nearbyStreetName_);
+  }
+}

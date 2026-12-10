@@ -762,6 +762,10 @@ export type VehiclePosition = {
      * Name of the closest stop on the trip within 150 metres of the observed position.
      */
     nearbyStopName?: string;
+    /**
+     * Name or designation of the closest road within 50 metres of the observed position, when no nearby trip stop was found and street routing data is available.
+     */
+    nearbyStreetName?: string;
 };
 
 /**

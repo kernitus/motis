@@ -898,6 +898,10 @@ export const VehiclePositionSchema = {
         nearbyStopName: {
             description: 'Name of the closest stop on the trip within 150 metres of the observed position.',
             type: 'string'
+        },
+        nearbyStreetName: {
+            description: 'Name or designation of the closest road within 50 metres of the observed position, when no nearby trip stop was found and street routing data is available.',
+            type: 'string'
         }
     }
 } as const;
