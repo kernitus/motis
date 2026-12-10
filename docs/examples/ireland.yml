@@ -29,3 +29,16 @@ timetable:
           headers:
             x-api-key: SECOND_NTA_TOKEN
           update_interval: 300
+gbfs:
+  feeds:
+    dublinbikes:
+      url: https://api.cyclocity.fr/contracts/dublin/gbfs/v3/gbfs.json
+    beryl-belfast:
+      url: https://beryl-gbfs-production.web.app/v2_2/Belfast/gbfs.json
+    # Bleeper and Moby both publish "Dublin" as their system name.
+    bleeper:
+      url: https://bleeper-active.rideatom.com/gbfs/v3_0/en/gbfs?id=2066
+      name: Bleeper
+    moby:
+      url: https://moby-move.rideatom.com/gbfs/v3_0/en/gbfs?id=2023
+      name: Moby

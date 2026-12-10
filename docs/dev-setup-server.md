@@ -70,6 +70,10 @@ motis server
 
 Open the dev UI at [localhost:5173](http://localhost:5173/?motis=18765). The information icon beside an affected departure opens the notice. Journey details also show alerts for the selected service and stops.
 
+### Irish bike share
+
+The example also loads four bike share feeds, none of which needs a key: Dublinbikes, Bleeper and Moby in Dublin, and Beryl in Belfast. MOTIS fetches them when the server starts, so adding or removing a feed needs a restart and no import. The planner offers the bikes through the `RENTAL` mode and shows stations, free bikes and zones on the map. Dublin City Council lists the three Dublin feeds under CC BY 4.0, JCDecaux asks for a credit with the date of the data, and Beryl publishes under CDLA-Permissive-2.0. [GBFS configuration](setup.md#gbfs-configuration) · [Dublinbikes](https://data.gov.ie/dataset/dublinbikes-api) · [Bleeper](https://data.gov.ie/dataset/bleeperbike) · [Moby](https://data.gov.ie/dataset/moby-bikes) · [JCDecaux open licence](https://developer.jcdecaux.com/#/opendata/license)
+
 ### Irish journey fares
 
 To add fares, generate a separate timetable ZIP from the NTA national timetable. Run this from the MOTIS repository with Python 3.11 or later. [NTA timetable and attribution](https://data.gov.ie/en_GB/dataset/nta-gtfs)
