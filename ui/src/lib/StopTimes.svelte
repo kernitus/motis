@@ -128,14 +128,14 @@
 			<div
 				class="gap-y-2 p-3 w-full text-base grid grid-cols-[auto_1fr] border-b duration-500 ease-out transition-all"
 			>
-				<div class="flex flex-col w-28">
+				<div class="flex flex-col w-24">
 					<Time
 						variant="schedule"
 						timeZone={stopTime.place.tz}
 						isRealtime={realtime}
 						{timestamp}
 						{scheduledTimestamp}
-						vehiclePosition={realtime ? undefined : vehiclePosition}
+						{vehiclePosition}
 					/>
 					<Time
 						variant="realtime"
@@ -143,7 +143,6 @@
 						isRealtime={realtime}
 						{timestamp}
 						{scheduledTimestamp}
-						vehiclePosition={realtime ? vehiclePosition : undefined}
 					/>
 				</div>
 				<div class="flex-col text-base">

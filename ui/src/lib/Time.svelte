@@ -57,21 +57,16 @@
 		</div>
 		<div class="text-xs font-normal">{isSameAsBrowserTimezone() ? '' : timeZoneOffset}</div>
 	{:else if variant !== 'realtime' || isRealtime}
-		<div class={vehiclePosition ? 'inline-flex items-center gap-0.5' : undefined}>
-			<span class={offsetTextClass(offsetMinutes)}>
-				{formatTime(displayTime, timeZone)}
-				{#if offsetMinutes}
-					{@const description = formatOffsetWithUnit(offsetMinutes)}
-					<span class="text-xs tabular-nums" title={description} aria-hidden="true">
-						{formatOffset(offsetMinutes)}
-					</span>
-					<span class="sr-only">{description}</span>
-				{/if}
-			</span>
-			{#if vehiclePosition}
-				<VehiclePosition position={vehiclePosition} {timeZone} />
+		<span class={offsetTextClass(offsetMinutes)}>
+			{formatTime(displayTime, timeZone)}
+			{#if offsetMinutes}
+				{@const description = formatOffsetWithUnit(offsetMinutes)}
+				<span class="text-xs tabular-nums" title={description} aria-hidden="true">
+					{formatOffset(offsetMinutes)}
+				</span>
+				<span class="sr-only">{description}</span>
 			{/if}
-		</div>
+		</span>
 		{#if variant === 'realtime-show-always' && !isSameAsBrowserTimezone()}
 			<div class="text-xs font-normal">
 				{isSameAsBrowserTimezone() ? '' : timeZoneOffset}

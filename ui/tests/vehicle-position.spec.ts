@@ -78,6 +78,7 @@ test('shows the age and place of an observation on hover and keyboard focus', as
 	const icons = page.getByRole('button', { name: 'Vehicle position' });
 	await expect(icons).toHaveCount(2);
 	const [tracked, scheduled] = [icons.first(), icons.last()];
+	await expect(tracked.locator('..')).toContainText(/(?:00|24):05/);
 	await tracked.hover();
 	const tooltip = page.getByRole('tooltip');
 	await expect(tooltip).toContainText(/Last seen 2 min\.? ago/);
@@ -146,7 +147,9 @@ test.describe('touch', () => {
 		);
 		await page.getByRole('button', { name: '16', exact: true }).tap();
 		await expect(page.getByRole('heading', { name: 'Journey Details' })).toBeVisible();
-		await page.getByRole('button', { name: 'Vehicle position' }).tap();
+		const journeyPosition = page.getByRole('button', { name: 'Vehicle position' });
+		await expect(journeyPosition.locator('..')).toContainText(/(?:00|24):05/);
+		await journeyPosition.tap();
 		await expect(tooltip).toContainText('Near Market Street');
 		await page.getByRole('heading', { name: 'Journey Details' }).tap();
 		await expect(tooltip).toBeHidden();

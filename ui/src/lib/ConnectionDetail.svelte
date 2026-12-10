@@ -138,7 +138,7 @@
 	<div class="flex items-baseline w-full {textColor}">
 		<div
 			class="grid shrink-0 tabular-nums {hasVehiclePositions
-				? 'grid-cols-[3.5rem_6.25rem] md:grid-cols-[4rem_6.5rem]'
+				? 'grid-cols-[4.5rem_minmax(4.25rem,max-content)] md:grid-cols-[4.75rem_minmax(4.75rem,max-content)]'
 				: 'grid-cols-[3.5rem_5.25rem] md:grid-cols-[4rem_5.5rem]'}"
 		>
 			<Time
@@ -147,7 +147,7 @@
 				{isRealtime}
 				{timestamp}
 				{scheduledTimestamp}
-				vehiclePosition={isRealtime ? undefined : vehiclePosition}
+				{vehiclePosition}
 			/>
 			<Time
 				variant="realtime"
@@ -155,7 +155,7 @@
 				{isRealtime}
 				{timestamp}
 				{scheduledTimestamp}
-				vehiclePosition={isRealtime ? vehiclePosition : undefined}
+				class="pr-1"
 			/>
 		</div>
 		<div class="min-w-0 flex-1">

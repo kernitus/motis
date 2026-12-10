@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-	import { Wifi } from '@lucide/svelte';
+	import { Rss } from '@lucide/svelte';
 	import type { VehiclePosition } from '@motis-project/motis-client';
 	import { Tooltip } from 'bits-ui';
 	import { t } from '$lib/i18n/translation';
@@ -63,7 +63,7 @@
 				open = 'pointerType' in event && event.pointerType === 'touch' ? !open : true;
 			}}
 		>
-			<Wifi aria-hidden="true" />
+			<Rss aria-hidden="true" />
 		</Tooltip.Trigger>
 		<Tooltip.Portal>
 			<Tooltip.Content
