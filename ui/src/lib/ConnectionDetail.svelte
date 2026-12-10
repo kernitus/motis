@@ -5,6 +5,7 @@
 		ArrowDown,
 		DollarSign,
 		CircleX,
+		Clock3,
 		TriangleAlert,
 		Bike,
 		Accessibility,
@@ -37,6 +38,10 @@
 	import { getModeLabel } from './map/getModeLabel';
 	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
+	import VehiclePositionIndicator from './VehiclePosition.svelte';
+	import VehicleSignal from './VehicleSignal.svelte';
+	import { getTripOperatingPeriod, getTripProgress, type TripProgress } from './tripProgress';
+	import { vehicleClock, vehiclePositionAge, vehiclePositionStaleAfter } from './vehicleClock';
 	const {
 		itinerary
 	}: {
@@ -45,8 +50,67 @@
 
 	let legs = $derived<Leg[]>(itinerary.legs);
 
+	const standaloneLeg = $derived(
+		page.state.tripId && legs.length === 1 && legs[0].tripId ? legs[0] : undefined
+	);
+	const tripProgress = $derived(
+		standaloneLeg ? getTripProgress(standaloneLeg, $vehicleClock) : undefined
+	);
+	const operatingPeriod = $derived(
+		standaloneLeg && !standaloneLeg.cancelled && !tripProgress
+			? getTripOperatingPeriod(standaloneLeg)
+			: undefined
+	);
 	const lastLeg = $derived(legs.findLast(isRelevantLeg));
-	const hasVehiclePositions = $derived(legs.some((leg) => leg.vehiclePosition));
+	const stopListId = $props.id();
+	const hasVehiclePositions = $derived(
+		legs.some((leg) => leg !== standaloneLeg && leg.vehiclePosition)
+	);
+	const coordinates = new Intl.NumberFormat(language, { maximumFractionDigits: 5 });
+
+	const observationPlace = (progress: Extract<TripProgress, { kind: 'observed' }>) => {
+		const { lat, lon, nearbyStopName, nearbyStreetName } = progress.position;
+		const name = progress.stop?.name || nearbyStopName || nearbyStreetName;
+		return name
+			? t.vehiclePosition.near(name)
+			: `${coordinates.format(lat)}, ${coordinates.format(lon)}`;
+	};
+
+	const isStale = (position: VehiclePosition, now: number) =>
+		now - Date.parse(position.observedAt) >= vehiclePositionStaleAfter;
+
+	const markerAt = (progress: TripProgress | undefined, index: number) => {
+		if (progress?.stopIndex === index) return progress;
+		if (progress?.kind === 'observed' && progress.estimate?.stopIndex === index) {
+			return progress.estimate;
+		}
+	};
+
+	function revealCall(index: number) {
+		const row = document.getElementById(`${stopListId}-call-${index}`);
+		if (!row) return;
+		const details = row.closest('details');
+		if (details) details.open = true;
+
+		// In the mobile drawer the outer panel can own scrolling instead.
+		for (
+			let panel = row.parentElement;
+			panel && panel !== document.body;
+			panel = panel.parentElement
+		) {
+			if (
+				panel.scrollHeight <= panel.clientHeight ||
+				!/^(auto|scroll)$/.test(getComputedStyle(panel).overflowY)
+			) {
+				continue;
+			}
+			const top = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+			panel.scrollTop += top - (panel.clientHeight - row.offsetHeight) / 2;
+			break;
+		}
+		row.tabIndex = -1;
+		row.focus({ preventScroll: true });
+	}
 
 	const dayOffset = (t: string, ref: string, tz: string | undefined): number => {
 		const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -116,6 +180,85 @@
 		});
 	};
 </script>
+
+{#snippet progressMarker(progress: TripProgress | undefined, index: number, terminal = false)}
+	{@const marker = markerAt(progress, index)}
+	{#if marker}
+		<span
+			aria-hidden="true"
+			class="absolute z-10 grid size-5 place-items-center rounded-full bg-background {terminal
+				? '-left-3'
+				: '-left-7 sm:-left-9'} {marker.kind === 'estimated' && !marker.atStop
+				? '-top-2'
+				: 'top-0.5'}"
+		>
+			{#if marker.kind === 'observed'}
+				<VehicleSignal stale={isStale(marker.position, $vehicleClock)} class="size-4" />
+			{:else}
+				<Clock3 class="size-4 text-muted-foreground" />
+			{/if}
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet revealLocation(label: string, index?: number)}
+	{#if index === undefined}
+		{label}
+	{:else}
+		<button
+			type="button"
+			class="text-left underline decoration-muted-foreground/60 underline-offset-2 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+			aria-controls={`${stopListId}-call-${index}`}
+			onclick={() => revealCall(index)}
+		>
+			{label}
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet progressSummary(progress: TripProgress, timeZone?: string)}
+	{@const estimate = progress.kind === 'observed' ? progress.estimate : progress}
+	<div class="mb-2 mt-4 space-y-2 pr-4 text-sm">
+		{#if progress.kind === 'observed'}
+			{@const age = vehiclePositionAge(progress.position.observedAt, $vehicleClock)}
+			<div class="flex min-w-0 items-center gap-1.5">
+				<VehiclePositionIndicator position={progress.position} {timeZone} />
+				<div class="min-w-0">
+					<p class="font-medium">
+						{#if isStale(progress.position, $vehicleClock)}
+							{t.vehiclePosition.staleReport} · {age}
+						{:else if $vehicleClock - Date.parse(progress.position.observedAt) < 60_000}
+							{t.vehiclePosition.justSeen}
+						{:else}
+							{t.vehiclePosition.lastSeen(age)}
+						{/if}
+					</p>
+					<p class="break-words text-muted-foreground">
+						{@render revealLocation(observationPlace(progress), progress.stopIndex)}
+					</p>
+				</div>
+			</div>
+		{/if}
+		{#if estimate}
+			<div class="flex min-w-0 items-center gap-1.5">
+				<div class="grid size-6 shrink-0 place-items-center">
+					<Clock3 class="size-4 text-muted-foreground" aria-hidden="true" />
+				</div>
+				<div class="min-w-0">
+					<p class="font-medium">
+						{@render revealLocation(
+							estimate.atStop
+								? t.tripProgress.estimatedAt(estimate.stop.name)
+								: t.tripProgress.estimatedNext(estimate.stop.name),
+							estimate.stopIndex
+						)}
+					</p>
+					<p class="text-muted-foreground">{t.tripProgress.basedOnTimes}</p>
+				</div>
+			</div>
+		{/if}
+	</div>
+{/snippet}
 
 {#snippet stopTimes(
 	timestamp: string,
@@ -353,7 +496,8 @@
 		{@const pred = i == 0 ? undefined : legs[i - 1]}
 		{@const next = isLast ? undefined : legs[i + 1]}
 		{@const prevTransitLeg = legs.slice(0, i).find((l) => l.tripId)}
-		{#if isTransitLeg(l)}
+		{@const progress = l === standaloneLeg ? tripProgress : undefined}
+		{#if isTransitLeg(l) || l.tripId}
 			<div class="w-full flex justify-between items-center space-x-1">
 				<Route {onClickTrip} {l} />
 				{#if pred && (pred.from.track || isRelevantLeg(pred)) && (i != 1 || isTransitLeg(pred))}
@@ -393,17 +537,23 @@
 			</div>
 
 			<div class="pt-4 pb-2 pl-4 sm:pl-6 border-l-4 left-4 relative" style={routeBorderColor(l)}>
-				{@render stopTimes(
-					l.startTime,
-					l.scheduledStartTime,
-					isRealtime(l.from.departureTimestampReason, l.realTime),
-					l.from,
-					l.mode,
-					-1,
-					pred?.scheduledEndTime,
-					false,
-					l.vehiclePosition
-				)}
+				<div
+					class="relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+					id={l === standaloneLeg ? `${stopListId}-call-0` : undefined}
+				>
+					{@render progressMarker(progress, 0)}
+					{@render stopTimes(
+						l.startTime,
+						l.scheduledStartTime,
+						isRealtime(l.from.departureTimestampReason, l.realTime),
+						l.from,
+						l.mode,
+						-1,
+						pred?.scheduledEndTime,
+						false,
+						l === standaloneLeg ? undefined : l.vehiclePosition
+					)}
+				</div>
 				<div class="flex items-center">
 					<ArrowRight class="stroke-muted-foreground size-4" />
 					<span class="ml-1">
@@ -429,6 +579,18 @@
 						{/if}
 					</span>
 				</div>
+
+				{#if progress}
+					{@render progressSummary(progress, l.from.tz)}
+				{:else if l === standaloneLeg && operatingPeriod}
+					{#if $vehicleClock < operatingPeriod.start}
+						<p class="mt-4 pr-4 text-sm text-muted-foreground">
+							{t.tripProgress.expectedStart(formatTime(new Date(operatingPeriod.start), l.from.tz))}
+						</p>
+					{:else if $vehicleClock >= operatingPeriod.end}
+						<p class="mt-4 pr-4 text-sm text-muted-foreground">{t.tripProgress.pastEnd}</p>
+					{/if}
+				{/if}
 
 				<Alerts alerts={l.alerts} tz={l.from.tz || l.to.tz} variant="full" />
 
@@ -561,7 +723,7 @@
 						<span class="ml-1">{t.unscheduledTrip}</span>
 					</div>
 				{/if}
-				{#if l.intermediateStops?.length === 0}
+				{#if !l.intermediateStops?.length}
 					<div class="py-10 pl-4 md:pl-4 flex items-center text-muted-foreground">
 						{t.tripIntermediateStops(0)} ({formatDurationSec(l.duration)})
 					</div>
@@ -590,15 +752,21 @@
 						</summary>
 						<div class="grid gap-2 items-start content-start pb-2">
 							{#each l.intermediateStops! as s, i (i)}
-								{@render stopTimes(
-									s.arrival!,
-									s.scheduledArrival!,
-									isRealtime(s.arrivalTimestampReason, l.realTime),
-									s,
-									l.mode,
-									0,
-									undefined
-								)}
+								<div
+									class="relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+									id={l === standaloneLeg ? `${stopListId}-call-${i + 1}` : undefined}
+								>
+									{@render progressMarker(progress, i + 1)}
+									{@render stopTimes(
+										s.arrival!,
+										s.scheduledArrival!,
+										isRealtime(s.arrivalTimestampReason, l.realTime),
+										s,
+										l.mode,
+										0,
+										undefined
+									)}
+								</div>
 							{/each}
 						</div>
 					</details>
@@ -649,11 +817,21 @@
 			</div>
 		{/if}
 	{/each}
-	<div class="relative pl-4 md:pl-6 left-5">
+	<div
+		class="relative pl-4 md:pl-6 left-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+		id={standaloneLeg
+			? `${stopListId}-call-${(standaloneLeg.intermediateStops?.length ?? 0) + 1}`
+			: undefined}
+	>
 		<div
 			class="absolute left-[-9px] w-[15px] h-[15px] rounded-full"
 			style={routeColor(lastLeg!)}
 		></div>
+		{@render progressMarker(
+			tripProgress,
+			(standaloneLeg?.intermediateStops?.length ?? 0) + 1,
+			true
+		)}
 		<div class="relative top-[-6px] mb-[-6px]">
 			{@render stopTimes(
 				lastLeg!.endTime,

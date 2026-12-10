@@ -99,17 +99,17 @@ export const onClickStop = (
 	);
 };
 
-export const loadTrip = async (tripId: string) => {
+export const loadTrip = async (tripId: string, quiet = false) => {
 	const { data: itinerary, error } = await trip({
 		query: { tripId, joinInterlinedLegs: false, language: [language] }
 	});
 	if (error) {
 		console.log(error);
-		alert(String((error as Record<string, unknown>).error?.toString() ?? error));
+		if (!quiet) alert(String((error as Record<string, unknown>).error?.toString() ?? error));
 		return;
 	}
 	const selected = itinerary && selectTrip(itinerary, tripId);
-	if (!selected) alert(t.noItinerariesFound);
+	if (!selected && !quiet) alert(t.noItinerariesFound);
 	return selected;
 };
 

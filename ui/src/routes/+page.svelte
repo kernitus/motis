@@ -42,6 +42,8 @@
 	import ConnectionDetail from '$lib/ConnectionDetail.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import ItineraryGeoJson from '$lib/map/itineraries/ItineraryGeoJSON.svelte';
+	import TripPositionMarker from '$lib/map/itineraries/TripPositionMarker.svelte';
+	import { isValidObservation } from '$lib/vehicleClock';
 	import * as maplibregl from 'maplibre-gl';
 	import { browser } from '$app/environment';
 	import {
@@ -765,6 +767,12 @@
 	let routingResponses = $state<Array<Promise<PlanResponse>>>([]);
 	let stopNameFromResponse = $state<string>('');
 	let refreshingItinerary = $state(false);
+	const openTripId = $derived(activeTab === 'connections' ? page.state.tripId : undefined);
+	const openTripLeg = $derived(
+		openTripId
+			? page.state.selectedItinerary?.legs.find((leg) => leg.tripId === openTripId)
+			: undefined
+	);
 	let pageTitle = $derived(
 		getPageTitle(
 			{
@@ -781,7 +789,7 @@
 		)
 	);
 
-	const refreshSelectedItinerary = async () => {
+	const refreshSelectedItinerary = async (quiet = false) => {
 		const tripId = page.state.tripId;
 		const itineraryId = page.state.selectedItinerary?.id;
 		if (refreshingItinerary) {
@@ -791,8 +799,8 @@
 		refreshingItinerary = true;
 		try {
 			if (tripId) {
-				const refreshed = await loadTrip(tripId);
-				if (refreshed && page.state.tripId === tripId && page.state.selectedItinerary) {
+				const refreshed = await loadTrip(tripId, quiet);
+				if (refreshed && openTripId === tripId && page.state.selectedItinerary) {
 					replaceState('', { ...page.state, selectedItinerary: refreshed });
 				}
 				return;
@@ -825,11 +833,24 @@
 			}
 		} catch (e) {
 			console.log(e);
-			alert(String(e));
+			if (!quiet) alert(String(e));
 		} finally {
 			refreshingItinerary = false;
 		}
 	};
+
+	$effect(() => {
+		if (!openTripId) return;
+		const refresh = () => {
+			if (!document.hidden) void refreshSelectedItinerary(true);
+		};
+		const timer = window.setInterval(refresh, 60_000);
+		document.addEventListener('visibilitychange', refresh);
+		return () => {
+			window.clearInterval(timer);
+			document.removeEventListener('visibilitychange', refresh);
+		};
+	});
 
 	const baseSearch = (baseQuery: PlanData) => {
 		const base = plan(baseQuery).then(preprocessItinerary(from, to));
@@ -931,7 +952,11 @@
 		});
 	}
 
-	const flyToItineraries = (itineraries: Itinerary[], map: maplibregl.Map) => {
+	const flyToItineraries = (
+		itineraries: Itinerary[],
+		map: maplibregl.Map,
+		observed?: maplibregl.LngLatLike
+	) => {
 		const start = maplibregl.LngLat.convert(itineraries[0].legs[0].from);
 		const box = new maplibregl.LngLatBounds(start, start);
 		itineraries.forEach((i) => {
@@ -943,6 +968,7 @@
 				});
 			});
 		});
+		if (observed) box.extend(observed);
 		map.flyTo({
 			...map.cameraForBounds(box, {
 				padding: {
@@ -1004,9 +1030,15 @@
 
 	const flyToSelectedItinerary = () => {
 		if (page.state.selectedItinerary && map) {
-			flyToItineraries([page.state.selectedItinerary], map);
+			const position = openTripLeg?.vehiclePosition;
+			flyToItineraries(
+				[page.state.selectedItinerary],
+				map,
+				isValidObservation(position, Date.now()) ? position : undefined
+			);
 		}
 	};
+	const cameraSelection = $derived(openTripId ?? page.state.selectedItinerary);
 
 	$effect(() => {
 		if (map) {
@@ -1016,8 +1048,8 @@
 
 	$effect(() => {
 		if (map) {
-			if (page.state.selectedItinerary && activeTab == 'connections') {
-				flyToSelectedItinerary();
+			if (cameraSelection && activeTab == 'connections') {
+				untrack(flyToSelectedItinerary);
 			} else if (activeTab == 'departures' && stop && stop.match) {
 				flyToLocation(stop);
 			} else if (activeTab == 'isochrones' && one && one.match) {
@@ -1032,11 +1064,11 @@
 	});
 
 	$effect(() => {
-		if (!map || activeTab != 'connections' || !baseQuery) {
+		if (!map || activeTab != 'connections' || !baseQuery || page.state.selectedItinerary) {
 			return;
 		}
 		Promise.all(routingResponses).then((responses) => {
-			if (map) {
+			if (map && activeTab === 'connections' && !page.state.selectedItinerary) {
 				let it = responses.flatMap((response) => response.itineraries);
 				if (it.length !== 0) {
 					flyToItineraries(it, map);
@@ -1269,7 +1301,7 @@
 							aria-label={t.refreshItinerary}
 							disabled={refreshingItinerary ||
 								(!page.state.tripId && !page.state.selectedItinerary.id)}
-							onclick={refreshSelectedItinerary}
+							onclick={() => refreshSelectedItinerary()}
 						>
 							<RefreshCw class={refreshingItinerary ? 'animate-spin' : ''} />
 						</Button>
@@ -1484,6 +1516,10 @@
 			/>
 
 			<Popup trigger="contextmenu" children={contextMenu} />
+
+			{#if map && openTripLeg}
+				<TripPositionMarker {map} leg={openTripLeg} />
+			{/if}
 
 			{#if from && activeTab == 'connections'}
 				<Marker

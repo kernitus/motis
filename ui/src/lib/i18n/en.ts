@@ -40,6 +40,13 @@ const translations: Translations = {
 		lastSeen: (age) => `Last seen ${age}`,
 		near: (stop) => `Near ${stop}`
 	},
+	tripProgress: {
+		estimatedNext: (stop) => `Estimated next stop · ${stop}`,
+		estimatedAt: (stop) => `Estimated at ${stop}`,
+		basedOnTimes: 'Based on stop times',
+		expectedStart: (time) => `Expected to start at ${time}`,
+		pastEnd: 'The expected arrival time has passed'
+	},
 	arrival: 'Arrival',
 	departure: 'Departure',
 	connections: 'Connections',

@@ -39,6 +39,13 @@ const translations: Translations = {
 		lastSeen: (age) => `Dernier relevé ${age}`,
 		near: (stop) => `Près de ${stop}`
 	},
+	tripProgress: {
+		estimatedNext: (stop) => `Prochain arrêt estimé · ${stop}`,
+		estimatedAt: (stop) => `Position estimée à ${stop}`,
+		basedOnTimes: 'D’après les horaires aux arrêts',
+		expectedStart: (time) => `Départ prévu à ${time}`,
+		pastEnd: 'L’heure d’arrivée prévue est passée'
+	},
 	arrival: 'Arrivée',
 	departure: 'Départ',
 	duration: 'Durée',

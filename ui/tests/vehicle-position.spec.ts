@@ -162,8 +162,9 @@ test.describe('touch', () => {
 		);
 		await page.getByRole('button', { name: '16', exact: true }).tap();
 		await expect(page.getByRole('heading', { name: 'Journey Details' })).toBeVisible();
-		const journeyPosition = page.getByRole('button', { name: 'Stale GPS report' });
-		await expect(journeyPosition.locator('..')).toContainText(/(?:00|24):05/);
+		const summary = page.getByText('Near Market Street', { exact: true }).locator('../..');
+		await expect(summary).toContainText(/Stale GPS report · 8 min\.? ago/);
+		const journeyPosition = summary.getByRole('button', { name: 'Stale GPS report' });
 		await journeyPosition.tap();
 		await expect(tooltip).toContainText('Near Market Street');
 		await page.getByRole('heading', { name: 'Journey Details' }).tap();

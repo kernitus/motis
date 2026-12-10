@@ -40,6 +40,13 @@ const translations: Translations = {
 		lastSeen: (age) => `Pozycja zgłoszona ${age}`,
 		near: (stop) => `W pobliżu ${stop}`
 	},
+	tripProgress: {
+		estimatedNext: (stop) => `Przewidywany następny przystanek · ${stop}`,
+		estimatedAt: (stop) => `Przewidywana pozycja · ${stop}`,
+		basedOnTimes: 'Na podstawie godzin na przystankach',
+		expectedStart: (time) => `Przewidywany odjazd o ${time}`,
+		pastEnd: 'Przewidywana godzina przyjazdu już minęła'
+	},
 	arrival: 'Przyjazd',
 	departure: 'Odjazd',
 	duration: 'Czas trwania',

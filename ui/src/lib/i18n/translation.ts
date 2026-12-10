@@ -44,6 +44,13 @@ export type Translations = {
 		lastSeen: (age: string) => string;
 		near: (stop: string) => string;
 	};
+	tripProgress: {
+		estimatedNext: (stop: string) => string;
+		estimatedAt: (stop: string) => string;
+		basedOnTimes: string;
+		expectedStart: (time: string) => string;
+		pastEnd: string;
+	};
 	arrival: string;
 	departure: string;
 	myLocation: string;
