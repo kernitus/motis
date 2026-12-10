@@ -218,3 +218,70 @@ gbfs:
   cache_size: 0
 )"s));
 }
+
+TEST(motis, config_rt_update_interval) {
+  auto const c = config::read(R"(
+timetable:
+  update_interval: 20
+  datasets:
+    ie:
+      path: ie.gtfs.zip
+      rt:
+        - url: https://example.org/gtfsr/vehicles
+        - url: https://example.org/gtfsr/trip-updates
+          update_interval: 40
+        - url: https://example.org/gtfsr/alerts
+          update_interval: 20
+)"s);
+  auto const& rt = *c.timetable_->datasets_.at("ie").rt_;
+  ASSERT_EQ(3U, rt.size());
+  EXPECT_EQ(std::nullopt, rt[0].update_interval_);
+  EXPECT_EQ(std::optional{40U}, rt[1].update_interval_);
+  EXPECT_EQ(std::optional{20U}, rt[2].update_interval_);
+  EXPECT_EQ(c, config::read((std::stringstream{} << c).str()));
+}
+
+TEST(motis, config_rt_update_interval_requires_gtfsrt) {
+  EXPECT_NO_THROW(config::read(R"(
+timetable:
+  datasets:
+    ch:
+      path: ch.gtfs.zip
+      rt:
+        - url: https://example.org/siri
+          protocol: siri
+)"s));
+  EXPECT_ANY_THROW(config::read(R"(
+timetable:
+  datasets:
+    ch:
+      path: ch.gtfs.zip
+      rt:
+        - url: https://example.org/siri
+          protocol: siri
+          update_interval: 120
+)"s));
+}
+
+TEST(motis, config_rt_update_interval_not_below_global) {
+  EXPECT_NO_THROW(config::read(R"(
+timetable:
+  update_interval: 20
+  datasets:
+    ie:
+      path: ie.gtfs.zip
+      rt:
+        - url: https://example.org/gtfsr/vehicles
+          update_interval: 20
+)"s));
+  EXPECT_ANY_THROW(config::read(R"(
+timetable:
+  update_interval: 20
+  datasets:
+    ie:
+      path: ie.gtfs.zip
+      rt:
+        - url: https://example.org/gtfsr/vehicles
+          update_interval: 10
+)"s));
+}

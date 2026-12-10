@@ -10,11 +10,22 @@ tiles:
   profile: tiles-profiles/full.lua
   db_size: 17179869184
 timetable:
-  update_interval: 65
+  update_interval: 25
   datasets:
     ie:
       path: GTFS_All.zip
       rt:
-        - url: http://127.0.0.1:18766/TripUpdates
-        - url: http://127.0.0.1:18766/Vehicles
-        - url: http://127.0.0.1:18766/alerts
+        # The NTA's gateway refuses a fourth request on one token within 60
+        # seconds, counted across all three feeds. Vehicle positions use one
+        # token and the global interval. The other two feeds share the second.
+        - url: https://api.nationaltransport.ie/gtfsr/v2/TripUpdates
+          headers:
+            x-api-key: SECOND_NTA_TOKEN
+          update_interval: 50
+        - url: https://api.nationaltransport.ie/gtfsr/v2/Vehicles
+          headers:
+            x-api-key: FIRST_NTA_TOKEN
+        - url: https://api.nationaltransport.ie/gtfsr/v2/alerts
+          headers:
+            x-api-key: SECOND_NTA_TOKEN
+          update_interval: 300

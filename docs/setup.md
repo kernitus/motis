@@ -88,6 +88,7 @@ timetable:                          # if not set, no timetable will be loaded
           headers:
             Authorization: MY_API_KEY
           protocol: gtfsrt          # specify the real time protocol (default: gtfsrt)
+          update_interval: 120      # optional: poll this feed less often than the global `update_interval` (GTFS-RT only)
     nl:
       path: nl_ovapi.gtfs.zip
       extend_calendar: false
@@ -339,6 +340,12 @@ MOTIS supports multiple protocols for real time feeds. This section shows a list
 | SIRI Lite (XML) | `siri` | Currently limited to SIRI Lite ET, FM and SX. Still work in progress. Use with care. |
 | SIRI Lite (JSON) | `siri_json` | Same as `siri`, but expects JSON server responses. See below for expected JSON structure. |
 | VDV AUS / VDV454 | `auser` | Requires [`auser`](https://github.com/motis-project/auser) for subscription handling |
+
+## Per-feed update intervals
+
+MOTIS runs one real-time update every `timetable.update_interval` seconds and fetches every feed in it. A GTFS-RT feed with its own `update_interval` is fetched only when at least that many seconds have passed since its last fetch. In the updates between two fetches MOTIS applies the feed's last response again. The value must not be shorter than `timetable.update_interval`. Use it for feeds that change rarely, or to stay within a provider's request limit when several feeds share one API key.
+
+When a fetch of a GTFS-RT feed fails, MOTIS waits for the feed's interval before requesting it again, or for five minutes if the interval is longer. If the feed answered with HTTP 429 and a `Retry-After` header, MOTIS waits for the time given there instead, up to one hour. A feed with its own `update_interval` keeps applying its last response while it waits, for at most five minutes after the first failed fetch. A feed without its own `update_interval` keeps no response, so its updates are missing until a fetch succeeds.
 
 ## Supported SIRI Lite services
 

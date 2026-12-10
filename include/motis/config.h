@@ -77,6 +77,10 @@ struct config {
 
         enum struct protocol { gtfsrt, auser, siri, siri_json };
         protocol protocol_{protocol::gtfsrt};
+
+        // Seconds between fetches of a GTFS-RT feed, at least
+        // timetable.update_interval. In between, the last body is reused.
+        std::optional<unsigned> update_interval_{};
       };
 
       bool operator==(dataset const&) const = default;

@@ -32,6 +32,7 @@
 #include "motis/railviz.h"
 #include "motis/repeat.h"
 #include "motis/rt/auser.h"
+#include "motis/rt/feed_poll.h"
 #include "motis/rt/rt_metrics.h"
 #include "motis/tag_lookup.h"
 #include "motis/vehicle_positions.h"
@@ -80,6 +81,7 @@ struct gtfs_rt_endpoint {
   std::string tag_;
   gtfsrt_metrics metrics_;
   std::uint32_t feed_id_;
+  feed_poll poll_;
 };
 
 struct auser_endpoint {
@@ -120,7 +122,10 @@ endpoints_t make_endpoints(config const& c, data& d) {
           case config::timetable::dataset::rt::protocol::gtfsrt:
             endpoints.push_back(gtfs_rt_endpoint{
                 ep, src, tag, gtfsrt_metrics{tag, metric_families},
-                static_cast<std::uint32_t>(endpoints.size())});
+                static_cast<std::uint32_t>(endpoints.size()),
+                feed_poll{std::chrono::seconds{ep.update_interval_.value_or(
+                              c.timetable_->update_interval_)},
+                          ep.update_interval_.has_value()}});
             break;
           case config::timetable::dataset::rt::protocol::siri_json:
           case config::timetable::dataset::rt::protocol::siri: [[fallthrough]];
@@ -203,11 +208,60 @@ void apply_canned(data& d,
   }
 }
 
+// Fetches a GTFS-RT feed if it is due. Without a successful fetch, the body
+// kept from an earlier cycle is applied, if any.
+awaitable<n::rt::statistics> update_gtfsrt(
+    data const& d,
+    n::rt_timetable& rtt,
+    vehicle_position_updates& positions,
+    gtfs_rt_endpoint& g,
+    bool const dump_rt,
+    std::chrono::seconds const timeout,
+    std::chrono::steady_clock::time_point const cycle) {
+  auto const now =
+      date::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  if (g.poll_.due(cycle)) {
+    g.metrics_.updates_requested_.Increment();
+    auto retry_after = std::optional<std::chrono::seconds>{};
+    try {
+      auto const res =
+          co_await http_GET(boost::urls::url{g.ep_.url_},
+                            g.ep_.headers_.value_or(headers_t{}), timeout);
+      if (res.result() == http::status::too_many_requests) {
+        retry_after = parse_retry_after(res[http::field::retry_after], now);
+      }
+      utl::verify(
+          http::to_status_class(res.result()) == http::status_class::successful,
+          "HTTP status {}", res.result_int());
+      auto body = get_http_body(res);
+      if (dump_rt) {
+        std::ofstream{get_dump_path(g)}.write(body.c_str(),
+                                              static_cast<long>(body.size()));
+      }
+      auto const stats = apply_gtfsrt(d, rtt, positions, g, body, now);
+      utl::verify(!stats.parser_error_ && !stats.no_header_,
+                  "response is not a GTFS-RT feed");
+      g.poll_.succeeded(cycle, std::move(body));
+      co_return stats;
+    } catch (std::exception const& e) {
+      g.poll_.failed(cycle, retry_after);
+      g.metrics_.updates_error_.Increment();
+      n::log(n::log_lvl::error, "motis.rt", "RT FETCH ERROR: tag={}, error={}",
+             g.tag_, e.what());
+    }
+  }
+  auto const* body = g.poll_.kept_body(cycle);
+  co_return body != nullptr
+      ? apply_gtfsrt(d, rtt, positions, g, *body, now)
+      : n::rt::statistics{.parser_error_ = true, .no_header_ = true};
+}
+
 awaitable<void> update_rt(config const& c,
                           data& d,
                           bool const dump_rt,
-                          endpoints_t const& endpoints,
-                          vehicle_position_updates& positions) {
+                          endpoints_t& endpoints,
+                          vehicle_position_updates& positions,
+                          std::chrono::steady_clock::time_point const cycle) {
   auto executor = co_await asio::this_coro::executor;
   // Create new real-time timetable.
   auto const today = std::chrono::time_point_cast<date::days>(
@@ -223,9 +277,12 @@ awaitable<void> update_rt(config const& c,
   if (c.timetable_->canned_rt_) {
     apply_canned(d, endpoints, *rtt, positions);
   } else if (!endpoints.empty()) {
+    auto const fetch = utl::to_vec(endpoints, [&](auto const& ep) {
+      auto const* g = std::get_if<gtfs_rt_endpoint>(&ep);
+      return g == nullptr || g->poll_.due(cycle);
+    });
     auto awaitables = utl::to_vec(
-        endpoints,
-        [&](std::variant<gtfs_rt_endpoint, auser_endpoint> const& x) {
+        endpoints, [&](std::variant<gtfs_rt_endpoint, auser_endpoint>& x) {
           return boost::asio::co_spawn(
               executor,
               [&]() -> awaitable<std::variant<n::rt::statistics,
@@ -234,29 +291,9 @@ awaitable<void> update_rt(config const& c,
                                         n::rt::vdv_aus::statistics>{};
                 co_await std::visit(
                     utl::overloaded{
-                        [&](gtfs_rt_endpoint const& g) -> awaitable<void> {
-                          g.metrics_.updates_requested_.Increment();
-                          try {
-                            auto const res = co_await http_GET(
-                                boost::urls::url{g.ep_.url_},
-                                g.ep_.headers_.value_or(headers_t{}), timeout);
-                            auto const body = get_http_body(res);
-                            if (dump_rt) {
-                              std::ofstream{get_dump_path(g)}.write(
-                                  body.c_str(), static_cast<long>(body.size()));
-                            }
-                            ret = apply_gtfsrt(
-                                d, *rtt, positions, g, body,
-                                date::floor<std::chrono::seconds>(
-                                    std::chrono::system_clock::now()));
-                          } catch (std::exception const& e) {
-                            g.metrics_.updates_error_.Increment();
-                            n::log(n::log_lvl::error, "motis.rt",
-                                   "RT FETCH ERROR: tag={}, error={}", g.tag_,
-                                   e.what());
-                            ret = n::rt::statistics{.parser_error_ = true,
-                                                    .no_header_ = true};
-                          }
+                        [&](gtfs_rt_endpoint& g) -> awaitable<void> {
+                          ret = co_await update_gtfsrt(d, *rtt, positions, g,
+                                                       dump_rt, timeout, cycle);
                         },
                         [&](auser_endpoint const& a) -> awaitable<void> {
                           a.metrics_.updates_requested_.Increment();
@@ -298,7 +335,8 @@ awaitable<void> update_rt(config const& c,
                         asio::use_awaitable);
 
     //  Print statistics.
-    for (auto const [ep, ex, s] : utl::zip(endpoints, exceptions, stats)) {
+    for (auto const [ep, ex, s, fetched] :
+         utl::zip(endpoints, exceptions, stats, fetch)) {
       utl::visit(
           ep,
           [&](gtfs_rt_endpoint const& g) {
@@ -307,8 +345,10 @@ awaitable<void> update_rt(config const& c,
                 std::rethrow_exception(ex);
               }
 
-              g.metrics_.updates_successful_.Increment();
-              g.metrics_.last_update_timestamp_.SetToCurrentTime();
+              if (fetched) {
+                g.metrics_.updates_successful_.Increment();
+                g.metrics_.last_update_timestamp_.SetToCurrentTime();
+              }
               g.metrics_.update(std::get<n::rt::statistics>(s));
 
               n::log(n::log_lvl::info, "motis.rt",
@@ -408,14 +448,20 @@ void run_rt_update(boost::asio::io_context& ioc, config const& c, data& d) {
 
         auto executor = co_await asio::this_coro::executor;
 
-        auto const endpoints = make_endpoints(c, d);
+        auto endpoints = make_endpoints(c, d);
         auto positions = vehicle_position_updates{};
 
-        co_await repeat(std::chrono::seconds{c.timetable_->update_interval_},
-                        "rt update",
-                        [&] {
-                          return update_rt(c, d, dump_rt, endpoints, positions);
-                        });
+        // Cycles never start early, so a cycle is at least one interval after
+        // the previous one. Taking that as its time keeps clock jitter from
+        // making a feed miss the cycle in which it is due.
+        auto const interval =
+            std::chrono::seconds{c.timetable_->update_interval_};
+        auto cycle = std::optional<std::chrono::steady_clock::time_point>{};
+        co_await repeat(interval, "rt update", [&] {
+          auto const now = std::chrono::steady_clock::now();
+          cycle = cycle.has_value() ? std::max(*cycle + interval, now) : now;
+          return update_rt(c, d, dump_rt, endpoints, positions, *cycle);
+        });
       },
       boost::asio::detached);
 }

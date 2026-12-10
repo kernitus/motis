@@ -179,6 +179,17 @@ void config::verify() const {
           utl::verify(rt.protocol_ != timetable::dataset::rt::protocol::auser ||
                           timetable_->incremental_rt_update_,
                       "VDV AUS requires incremental RT update scheme");
+          utl::verify(
+              !rt.update_interval_.has_value() ||
+                  rt.protocol_ == timetable::dataset::rt::protocol::gtfsrt,
+              "rt feed {}: update_interval requires protocol gtfsrt", rt.url_);
+          utl::verify(
+              rt.update_interval_.value_or(timetable_->update_interval_) >=
+                  timetable_->update_interval_,
+              "rt feed {}: update_interval {} is shorter than "
+              "timetable.update_interval {}",
+              rt.url_, rt.update_interval_.value_or(0U),
+              timetable_->update_interval_);
         }
       }
     }

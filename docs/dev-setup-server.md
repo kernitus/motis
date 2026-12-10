@@ -55,20 +55,16 @@ Run backend from your development build and UI in watch mode:
 
 ### Irish real-time feeds
 
-The example attaches NTA trip updates, vehicle positions and service alerts to the same Irish timetable. For local development, the feed helper rotates through the three feeds using one dedicated token. It waits 65 seconds before each request, including the first, and caches each response in memory. Each feed refreshes about every 3 minutes and 15 seconds. Local MOTIS instances can share the cache. [Irish configuration](examples/ireland.yml) · [NTA fair usage policy](https://developer.nationaltransport.ie/usagepolicy)
+The example attaches NTA trip updates, vehicle positions and service alerts to the same Irish timetable. MOTIS requests the feeds from the NTA directly. It fetches vehicle positions every 25 seconds with one token, and trip updates every 50 seconds and alerts every five minutes with the other. The NTA's gateway refuses a fourth request on one token within 60 seconds, although its written policy states one request every 60 seconds. These intervals keep each token to at most three requests in any 60 seconds. [Irish configuration](examples/ireland.yml) · [Per-feed update intervals](setup.md#per-feed-update-intervals) · [NTA fair usage policy](https://developer.nationaltransport.ie/usagepolicy)
 
-From the repository root, start the helper with a file containing one token on a single line. Keep the token outside the UI directory.
+Copy the example to a location outside the repository and replace `FIRST_NTA_TOKEN` and `SECOND_NTA_TOKEN` with the pair of tokens from the NTA developer portal. Keep that copy private. Run one MOTIS instance at a time with these tokens, because every instance counts against the same limit.
 
-```sh
-python3 tools/nta_dev_feeds.py < /path/to/nta-token
-```
-
-For a bounded test, add `--capture /path/to/new-directory`. The helper requests each feed once, saves the original `Vehicles.pb`, `TripUpdates.pb` and `alerts.pb` files for replay and exits. An incomplete capture returns a non-zero exit status and keeps the files already saved.
+To save the feeds for a replay, create a `dump_rt` directory in the directory where you start the server. MOTIS then writes each response it fetches to that directory. Starting the server with `timetable.canned_rt: true` applies the saved files and requests nothing.
 
 Place the Irish map extract (`region.osm.pbf`), the NTA timetable (`GTFS_All.zip`) and the MOTIS `tiles-profiles` directory in the import directory. Run the following commands there with `motis` on your path. [NTA timetable](https://www.transportforireland.ie/transitData/Data/GTFS_All.zip)
 
 ```sh
-motis import -c /path/to/motis/docs/examples/ireland.yml
+motis import -c /path/to/your/ireland.yml
 motis server
 ```
 
