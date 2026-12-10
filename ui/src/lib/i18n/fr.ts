@@ -34,6 +34,7 @@ const translations: Translations = {
 	position: 'Position',
 	vehiclePosition: {
 		label: 'Position du véhicule',
+		staleReport: 'Relevé GPS ancien',
 		justSeen: 'Position relevée à l’instant',
 		lastSeen: (age) => `Dernier relevé ${age}`,
 		near: (stop) => `Près de ${stop}`

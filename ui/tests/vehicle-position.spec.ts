@@ -99,21 +99,24 @@ test('shows the age and place of an observation on hover and keyboard focus', as
 	const icon = scheduled.locator('svg');
 	const initialColour = await icon.evaluate((element) => getComputedStyle(element).stroke);
 	await page.clock.fastForward(60_000);
-	await expect(tooltip).toContainText(/Last seen 3 min\.? ago/);
-	await expect
-		.poll(() => icon.evaluate((element) => getComputedStyle(element).stroke))
-		.not.toBe(initialColour);
+	const stale = page.getByRole('button', { name: 'Stale GPS report' }).last();
+	await expect(stale).toBeFocused();
+	await expect(tooltip).toContainText(/Stale GPS report · 3 min\.? ago/);
+	expect(
+		await stale.locator('svg').evaluate((element) => getComputedStyle(element).stroke)
+	).not.toBe(initialColour);
 });
 
 test.describe('touch', () => {
 	test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
 	test('tapping the position toggles it without opening the journey', async ({ page }) => {
-		await page.clock.setFixedTime(new Date(now));
+		await page.clock.setFixedTime(new Date('2026-12-10T00:07:00Z'));
 		await openBoard(page);
-		const tracked = page.getByRole('button', { name: 'Vehicle position' }).first();
+		const tracked = page.getByRole('button', { name: 'Stale GPS report' }).first();
 		const tooltip = page.getByRole('tooltip');
 		await tracked.tap();
+		await expect(tooltip).toContainText(/Stale GPS report · 8 min\.? ago/);
 		await expect(tooltip).toContainText('Near Market Street');
 		await expect(page.getByRole('heading', { name: 'Departures at Museum' })).toBeVisible();
 		await tracked.tap();
@@ -147,7 +150,7 @@ test.describe('touch', () => {
 		);
 		await page.getByRole('button', { name: '16', exact: true }).tap();
 		await expect(page.getByRole('heading', { name: 'Journey Details' })).toBeVisible();
-		const journeyPosition = page.getByRole('button', { name: 'Vehicle position' });
+		const journeyPosition = page.getByRole('button', { name: 'Stale GPS report' });
 		await expect(journeyPosition.locator('..')).toContainText(/(?:00|24):05/);
 		await journeyPosition.tap();
 		await expect(tooltip).toContainText('Near Market Street');

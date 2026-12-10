@@ -39,6 +39,7 @@ export type Translations = {
 	position: string;
 	vehiclePosition: {
 		label: string;
+		staleReport: string;
 		justSeen: string;
 		lastSeen: (age: string) => string;
 		near: (stop: string) => string;

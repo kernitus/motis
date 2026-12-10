@@ -35,6 +35,7 @@ const translations: Translations = {
 	position: 'Pozice',
 	vehiclePosition: {
 		label: 'Poloha vozidla',
+		staleReport: 'Zastaralý údaj GPS',
 		justSeen: 'Poloha nahlášena právě teď',
 		lastSeen: (age) => `Poloha nahlášena ${age}`,
 		near: (stop) => `Poblíž zastávky ${stop}`
