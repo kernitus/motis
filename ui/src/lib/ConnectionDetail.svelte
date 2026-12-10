@@ -12,7 +12,6 @@
 		ExternalLink
 	} from '@lucide/svelte';
 	import type {
-		FareProduct,
 		Itinerary,
 		Leg,
 		Mode,
@@ -28,6 +27,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import Route from '$lib/Route.svelte';
 	import Alerts from '$lib/Alerts.svelte';
+	import FareOptions from '$lib/FareOptions.svelte';
 	import { getModeName } from '$lib/getModeName';
 	import { language, t } from '$lib/i18n/translation';
 	import { isRealtime } from '$lib/timeOffset';
@@ -65,6 +65,13 @@
 	const stopListId = $props.id();
 	const hasVehiclePositions = $derived(
 		legs.some((leg) => leg !== standaloneLeg && leg.vehiclePosition)
+	);
+	const hasFareProducts = $derived(
+		itinerary.fareTransfers?.some(
+			(fare) =>
+				fare.transferProducts?.length ||
+				fare.effectiveFareLegProducts.some((options) => options.flat().length)
+		)
 	);
 	const coordinates = new Intl.NumberFormat(language, { maximumFractionDigits: 5 });
 
@@ -176,7 +183,7 @@
 		updated.splice(ingressStart, egressEnd - ingressStart, ...newLegs);
 		pushState('', {
 			...page.state,
-			selectedItinerary: { ...itinerary, legs: updated }
+			selectedItinerary: { ...itinerary, legs: updated, fareTransfers: undefined }
 		});
 	};
 </script>
@@ -426,66 +433,34 @@
 	</div>
 {/snippet}
 
-{#snippet productInfo(product: FareProduct)}
-	{product.name}
-	{new Intl.NumberFormat(language, { style: 'currency', currency: product.currency }).format(
-		product.amount
-	)}
-	{#if product.riderCategory}
-		for
-		{#if product.riderCategory.eligibilityUrl}
-			<a
-				class:italic={product.riderCategory.isDefaultFareCategory}
-				class="underline"
-				href={product.riderCategory.eligibilityUrl}
-			>
-				{product.riderCategory.riderCategoryName}
-			</a>
-		{:else}
-			<span class:italic={product.riderCategory.isDefaultFareCategory}>
-				{product.riderCategory.riderCategoryName}
-			</span>
+{#snippet ticketInfo(prevTransitLeg: Leg | undefined, leg: Leg)}
+	{#if leg.fareTransferIndex !== undefined && leg.effectiveFareLegIndex !== undefined}
+		{@const fare = itinerary.fareTransfers?.[leg.fareTransferIndex]}
+		{#if fare}
+			{@const index = leg.effectiveFareLegIndex}
+			{@const sharedTransfer = prevTransitLeg?.fareTransferIndex === leg.fareTransferIndex}
+			{@const sameEffectiveLeg = sharedTransfer && prevTransitLeg?.effectiveFareLegIndex === index}
+			{@const options =
+				index === 0 && fare.rule === 'AB'
+					? fare.transferProducts
+					: fare.effectiveFareLegProducts[index]?.flat()}
+			{#if sharedTransfer && index === 1 && prevTransitLeg?.effectiveFareLegIndex === 0 && fare.rule !== 'AB' && fare.transferProducts?.length}
+				<div class="mt-4 mr-4">
+					<FareOptions products={fare.transferProducts} />
+				</div>
+			{/if}
+			{#if (index > 0 && (fare.rule === 'AB' || fare.rule === 'A_AB')) || (sameEffectiveLeg && options?.length)}
+				<p class="mt-4 mr-4 text-sm text-muted-foreground">{t.includedInTicket}</p>
+			{:else if options?.length}
+				<div class="mt-4 mr-4">
+					<FareOptions products={options} />
+				</div>
+			{:else if hasFareProducts && fare.rule !== 'AB'}
+				<p class="mt-4 mr-4 text-sm text-muted-foreground">{t.fareUnavailable}</p>
+			{/if}
 		{/if}
-	{/if}
-	{#if product.media}
-		as
-		{#if product.media.fareMediaName}
-			{product.media.fareMediaName}
-		{:else}
-			{product.media.fareMediaType}
-		{/if}
-	{/if}
-{/snippet}
-
-{#snippet ticketInfo(prevTransitLeg: Leg | undefined, l: Leg)}
-	{#if itinerary.fareTransfers != undefined && l.fareTransferIndex != undefined && l.effectiveFareLegIndex != undefined}
-		{@const fareTransfer = itinerary.fareTransfers[l.fareTransferIndex]}
-		{@const includedInTransfer =
-			fareTransfer.rule == 'AB' || (fareTransfer.rule == 'A_AB' && l.effectiveFareLegIndex !== 0)}
-		{#if includedInTransfer || fareTransfer.effectiveFareLegProducts[l.effectiveFareLegIndex].length > 0}
-			<div class="pl-1 md:pl-4 my-8 text-xs font-bold">
-				{#if includedInTransfer || (prevTransitLeg && prevTransitLeg.fareTransferIndex === l.fareTransferIndex && prevTransitLeg.effectiveFareLegIndex === l.effectiveFareLegIndex)}
-					{t.includedInTicket}
-				{:else}
-					{@const productOptions = fareTransfer.effectiveFareLegProducts[l.effectiveFareLegIndex]}
-					{#if productOptions.length > 1}
-						<div class="mb-1">{t.ticketOptions}:</div>
-					{/if}
-					<ul
-						class:list-disc={productOptions.length > 1}
-						class:list-outside={productOptions.length > 1}
-					>
-						{#each productOptions as products, i (i)}
-							{#each products as product, j (j)}
-								<li>
-									{@render productInfo(product)}
-								</li>
-							{/each}
-						{/each}
-					</ul>
-				{/if}
-			</div>
-		{/if}
+	{:else if hasFareProducts}
+		<p class="mt-4 mr-4 text-sm text-muted-foreground">{t.fareUnavailable}</p>
 	{/if}
 {/snippet}
 
@@ -495,7 +470,7 @@
 		{@const isLastPred = i == legs.length - 2}
 		{@const pred = i == 0 ? undefined : legs[i - 1]}
 		{@const next = isLast ? undefined : legs[i + 1]}
-		{@const prevTransitLeg = legs.slice(0, i).find((l) => l.tripId)}
+		{@const prevTransitLeg = legs.slice(0, i).findLast((leg) => isTransitLeg(leg) || leg.tripId)}
 		{@const progress = l === standaloneLeg ? tripProgress : undefined}
 		{#if isTransitLeg(l) || l.tripId}
 			<div class="w-full flex justify-between items-center space-x-1">
@@ -508,28 +483,6 @@
 						{/if}
 						{#if pred.distance}
 							({Math.round(pred.distance)} m)
-						{/if}
-						{#if prevTransitLeg?.fareTransferIndex != undefined && itinerary.fareTransfers && itinerary.fareTransfers[prevTransitLeg.fareTransferIndex].transferProducts}
-							{@const transferProducts =
-								itinerary.fareTransfers[prevTransitLeg.fareTransferIndex].transferProducts!}
-							{#if prevTransitLeg.effectiveFareLegIndex === 0 && l.effectiveFareLegIndex === 1}
-								<br />
-								<span class="text-xs font-bold text-foreground text-left">
-									{#if transferProducts.length > 1}
-										<div class="mb-1">{t.ticketOptions}:</div>
-									{/if}
-									<ul
-										class:list-disc={transferProducts.length > 1}
-										class:list-outside={transferProducts.length > 1}
-									>
-										{#each transferProducts as product, j (j)}
-											<li>
-												{@render productInfo(product)}
-											</li>
-										{/each}
-									</ul>
-								</span>
-							{/if}
 						{/if}
 					</div>
 				{/if}
@@ -668,7 +621,7 @@
 					{/if}
 				</div>
 
-				{#if l.routeUrl || (l.ticketUrls && l.ticketUrls.web) || (l.agencyUrl && l.agencyName)}
+				{#if l.routeUrl || l.ticketUrls?.web || l.agencyFareUrl || (l.agencyUrl && l.agencyName)}
 					<div class="mt-2 mr-4">
 						{#if l.routeUrl}
 							<Button
@@ -723,13 +676,12 @@
 						<span class="ml-1">{t.unscheduledTrip}</span>
 					</div>
 				{/if}
+				{@render ticketInfo(prevTransitLeg, l)}
 				{#if !l.intermediateStops?.length}
 					<div class="py-10 pl-4 md:pl-4 flex items-center text-muted-foreground">
 						{t.tripIntermediateStops(0)} ({formatDurationSec(l.duration)})
 					</div>
-					{@render ticketInfo(prevTransitLeg, l)}
 				{:else}
-					{@render ticketInfo(prevTransitLeg, l)}
 					<details class="[&_.collapsible]:open:-rotate-180 my-2">
 						<summary class="py-10 pl-4 md:pl-4 flex items-center text-muted-foreground">
 							<svg

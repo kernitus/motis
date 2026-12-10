@@ -4,6 +4,7 @@ const translations: Translations = {
 	ticket: 'Fahrschein',
 	ticketOptions: 'Fahrscheinoptionen',
 	includedInTicket: 'Im Fahrschein enthalten',
+	fareUnavailable: 'Kein Fahrpreis für diesen Abschnitt verfügbar',
 	journeyDetails: 'Verbindungsdetails',
 	refreshItinerary: 'Verbindung aktualisieren',
 	transfers: 'Umstiege',

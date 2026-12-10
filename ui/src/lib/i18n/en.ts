@@ -4,6 +4,7 @@ const translations: Translations = {
 	ticket: 'Ticket',
 	ticketOptions: 'Ticket Options',
 	includedInTicket: 'Included in ticket',
+	fareUnavailable: 'Fare unavailable for this leg',
 	journeyDetails: 'Journey Details',
 	refreshItinerary: 'Refresh journey',
 	transfers: 'transfers',

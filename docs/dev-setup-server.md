@@ -73,3 +73,15 @@ motis server
 ```
 
 Open the dev UI at [localhost:5173](http://localhost:5173/?motis=18765). The information icon beside an affected departure opens the notice. Journey details also show alerts for the selected service and stops.
+
+### Irish journey fares
+
+To add fares, generate a separate timetable ZIP from the NTA national timetable. Run this from the MOTIS repository with Python 3.11 or later. [NTA timetable and attribution](https://data.gov.ie/en_GB/dataset/nta-gtfs)
+
+```sh
+python3 tools/irish_fares.py /path/to/GTFS_All.zip /path/to/GTFS_Irish_Fares.zip
+```
+
+In your copy of the Irish configuration, set `timetable.datasets.ie.path` to the generated ZIP and run the timetable import. Regenerate the ZIP when the source timetable changes. Open a result in **Connections** to see a ticket beside its first leg. Expand the fare for rider categories and payment options. Later legs covered by that ticket say **Included in ticket**. API clients can request fares with `withFares=true` on `/api/v6/plan`.
+
+The generator covers verified Dublin city bus and Luas routes, eligible rail trips within Dublin Zone 1, Cork city bus routes and selected Bus Éireann town networks. It dates each fare by boarding day. Dublin and town prices run through 31 December 2026, and the published Cork rates also apply in 2027. Prices describe tickets available for the journey. Short fares, existing tickets and caps can reduce the amount charged to a Leap card. [TFI Leap fares](https://about.leapcard.ie/tfi-90-minute-fare) · [Town bus fares](https://www.transportforireland.ie/fares/bus-fares/) · [NTA fare determination](https://www.nationaltransport.ie/publications/nta-fares-determination-2026/)

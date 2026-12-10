@@ -10,6 +10,7 @@ export type Translations = {
 	ticket: string;
 	ticketOptions: string;
 	includedInTicket: string;
+	fareUnavailable: string;
 	journeyDetails: string;
 	refreshItinerary: string;
 	transfers: string;

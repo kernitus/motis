@@ -4,6 +4,7 @@ const translations: Translations = {
 	ticket: 'Jízdenka',
 	ticketOptions: 'Možnosti jízdenky',
 	includedInTicket: 'Zahrnuté v jízdence',
+	fareUnavailable: 'Jízdné pro tento úsek není k dispozici',
 	journeyDetails: 'Detail cesty',
 	refreshItinerary: 'Obnovit cestu',
 	transfers: 'přestupy',

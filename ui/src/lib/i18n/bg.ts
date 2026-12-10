@@ -4,6 +4,7 @@ const translations: Translations = {
 	ticket: 'Билет',
 	ticketOptions: 'Опции за билет',
 	includedInTicket: 'Включено в билета',
+	fareUnavailable: 'Няма налична цена за този участък',
 	journeyDetails: 'Детайли за пътуването',
 	refreshItinerary: 'Обнови пътуването',
 	transfers: 'прекачвания',

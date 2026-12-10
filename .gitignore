@@ -24,6 +24,7 @@ config.yml
 config.ini
 /working
 /.cache
+__pycache__/
 .pnpm*
 
 # local tiles/shortbread test scratch area (osm extract, tiles db, viewers)
