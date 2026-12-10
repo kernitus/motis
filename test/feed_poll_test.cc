@@ -252,3 +252,133 @@ TEST(retry_after, http_date) {
   // Obsolete asctime format is not supported.
   EXPECT_EQ(std::nullopt, parse_retry_after("Wed Oct 21 07:28:00 2015", now));
 }
+
+namespace {
+
+auto const ts0 = date::sys_days{date::December / 10 / 2026} + 12h;
+
+}  // namespace
+
+TEST(feed_stats, counts_each_outcome) {
+  auto stats = feed_stats{};
+  stats.succeeded(t0, ts0);
+  stats.failed(t0 + 20s, false);
+  stats.failed(t0 + 40s, true);
+  stats.succeeded(t0 + 60s, ts0);
+  EXPECT_EQ(
+      std::optional<std::string>{
+          "4 fetches, 2 ok, 2 failed (1 refused), 1 new"},
+      stats.summary(t0 + 1h));
+}
+
+TEST(feed_stats, new_versions_and_gaps) {
+  auto stats = feed_stats{};
+  // Versions published at +0, +20, +50 and +60 s, each fetched twice.
+  auto now = t0;
+  for (auto const published : {0s, 20s, 50s, 60s}) {
+    for (auto i = 0; i != 2; ++i) {
+      stats.succeeded(now, ts0 + published);
+      now += 15s;
+    }
+  }
+  EXPECT_EQ(std::optional<std::string>{"8 fetches, 8 ok, 0 failed (0 refused), "
+                                       "4 new, republished every 10 to 30 s "
+                                       "(mean 20)"},
+            stats.summary(t0 + 1h));
+}
+
+TEST(feed_stats, step_back_is_new_but_no_gap) {
+  auto stats = feed_stats{};
+  stats.succeeded(t0, ts0 + 30s);
+  stats.succeeded(t0 + 20s, ts0);
+  stats.succeeded(t0 + 40s, ts0 + 30s);
+  EXPECT_EQ(std::optional<std::string>{"3 fetches, 3 ok, 0 failed (0 refused), "
+                                       "3 new, republished every 30 to 30 s "
+                                       "(mean 30)"},
+            stats.summary(t0 + 1h));
+}
+
+TEST(feed_stats, missing_timestamp_counts_every_fetch_as_new) {
+  auto stats = feed_stats{};
+  stats.succeeded(t0, date::sys_seconds{});
+  stats.succeeded(t0 + 20s, date::sys_seconds{});
+  stats.succeeded(t0 + 40s, date::sys_seconds{});
+  EXPECT_EQ(
+      std::optional<std::string>{
+          "3 fetches, 3 ok, 0 failed (0 refused), 3 new"},
+      stats.summary(t0 + 1h));
+}
+
+TEST(feed_stats, no_gap_spans_a_missing_timestamp) {
+  auto stats = feed_stats{};
+  stats.succeeded(t0, ts0);
+  stats.succeeded(t0 + 20s, date::sys_seconds{});
+  stats.succeeded(t0 + 40s, ts0 + 40s);
+  stats.succeeded(t0 + 60s, ts0 + 70s);
+  EXPECT_EQ(std::optional<std::string>{"4 fetches, 4 ok, 0 failed (0 refused), "
+                                       "4 new, republished every 30 to 30 s "
+                                       "(mean 30)"},
+            stats.summary(t0 + 1h));
+}
+
+TEST(feed_stats, no_gap_spans_a_failed_fetch) {
+  auto stats = feed_stats{};
+  stats.succeeded(t0, ts0);
+  stats.succeeded(t0 + 20s, ts0 + 20s);
+  stats.failed(t0 + 40s, true);
+  stats.succeeded(t0 + 340s, ts0 + 340s);
+  stats.succeeded(t0 + 360s, ts0 + 365s);
+  EXPECT_EQ(std::optional<std::string>{"5 fetches, 4 ok, 1 failed (1 refused), "
+                                       "4 new, republished every 20 to 25 s "
+                                       "(mean 23)"},
+            stats.summary(t0 + 1h));
+}
+
+TEST(feed_stats, one_summary_per_hour_then_reset) {
+  auto stats = feed_stats{};
+  EXPECT_EQ(std::nullopt, stats.summary(t0));
+  stats.succeeded(t0, ts0);
+  stats.succeeded(t0 + 30min, ts0 + 30s);
+  EXPECT_EQ(std::nullopt, stats.summary(t0 + 1h - 1ms));
+  EXPECT_EQ(std::optional<std::string>{"2 fetches, 2 ok, 0 failed (0 refused), "
+                                       "2 new, republished every 30 to 30 s "
+                                       "(mean 30)"},
+            stats.summary(t0 + 1h + 5s));
+  EXPECT_EQ(std::nullopt, stats.summary(t0 + 1h + 5s));
+
+  // The new period starts at the summary. An unchanged feed is not new, and
+  // no gap spans two periods.
+  stats.succeeded(t0 + 1h + 10s, ts0 + 30s);
+  stats.succeeded(t0 + 1h + 30s, ts0 + 90s);
+  EXPECT_EQ(std::nullopt, stats.summary(t0 + 2h + 4s));
+  EXPECT_EQ(
+      std::optional<std::string>{
+          "2 fetches, 2 ok, 0 failed (0 refused), 1 new"},
+      stats.summary(t0 + 2h + 5s));
+  EXPECT_EQ(
+      std::optional<std::string>{
+          "0 fetches, 0 ok, 0 failed (0 refused), 0 new"},
+      stats.summary(t0 + 3h + 5s));
+}
+
+TEST(feed_stats, period_starts_at_first_fetch) {
+  auto stats = feed_stats{};
+  stats.failed(t0, true);
+  EXPECT_EQ(std::nullopt, stats.summary(t0 + 59min));
+  EXPECT_EQ(
+      std::optional<std::string>{
+          "1 fetches, 0 ok, 1 failed (1 refused), 0 new"},
+      stats.summary(t0 + 1h));
+}
+
+TEST(feed_log_name, drops_credentials_from_url) {
+  EXPECT_EQ("ie https://api.example.org/gtfsr/v2/TripUpdates",
+            feed_log_name("ie",
+                          "https://api.example.org/gtfsr/v2/"
+                          "TripUpdates?format=pb&key=secret#frag"));
+  EXPECT_EQ("ie https://example.org:8443/rt",
+            feed_log_name("ie", "https://user:secret@example.org:8443/rt"));
+  EXPECT_EQ("de http://example.org/rt.pb",
+            feed_log_name("de", "http://example.org/rt.pb"));
+  EXPECT_EQ("de (invalid URL)", feed_log_name("de", "not a url?key=secret"));
+}

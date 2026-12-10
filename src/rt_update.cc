@@ -82,6 +82,7 @@ struct gtfs_rt_endpoint {
   gtfsrt_metrics metrics_;
   std::uint32_t feed_id_;
   feed_poll poll_;
+  feed_stats stats_;
 };
 
 struct auser_endpoint {
@@ -125,7 +126,8 @@ endpoints_t make_endpoints(config const& c, data& d) {
                 static_cast<std::uint32_t>(endpoints.size()),
                 feed_poll{std::chrono::seconds{ep.update_interval_.value_or(
                               c.timetable_->update_interval_)},
-                          ep.update_interval_.has_value()}});
+                          ep.update_interval_.has_value()},
+                feed_stats{}});
             break;
           case config::timetable::dataset::rt::protocol::siri_json:
           case config::timetable::dataset::rt::protocol::siri: [[fallthrough]];
@@ -209,7 +211,8 @@ void apply_canned(data& d,
 }
 
 // Fetches a GTFS-RT feed if it is due. Without a successful fetch, the body
-// kept from an earlier cycle is applied, if any.
+// kept from an earlier cycle is applied, if any. Logs the feed's fetch summary
+// once per feed_stats::kPeriod.
 awaitable<n::rt::statistics> update_gtfsrt(
     data const& d,
     n::rt_timetable& rtt,
@@ -220,14 +223,20 @@ awaitable<n::rt::statistics> update_gtfsrt(
     std::chrono::steady_clock::time_point const cycle) {
   auto const now =
       date::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  if (auto const summary = g.stats_.summary(cycle); summary.has_value()) {
+    n::log(n::log_lvl::info, "motis.rt", "rt feed {}: {}",
+           feed_log_name(g.tag_, g.ep_.url_), *summary);
+  }
   if (g.poll_.due(cycle)) {
     g.metrics_.updates_requested_.Increment();
     auto retry_after = std::optional<std::chrono::seconds>{};
+    auto refused = false;
     try {
       auto const res =
           co_await http_GET(boost::urls::url{g.ep_.url_},
                             g.ep_.headers_.value_or(headers_t{}), timeout);
       if (res.result() == http::status::too_many_requests) {
+        refused = true;
         retry_after = parse_retry_after(res[http::field::retry_after], now);
       }
       utl::verify(
@@ -242,9 +251,11 @@ awaitable<n::rt::statistics> update_gtfsrt(
       utl::verify(!stats.parser_error_ && !stats.no_header_,
                   "response is not a GTFS-RT feed");
       g.poll_.succeeded(cycle, std::move(body));
+      g.stats_.succeeded(cycle, stats.feed_timestamp_);
       co_return stats;
     } catch (std::exception const& e) {
       g.poll_.failed(cycle, retry_after);
+      g.stats_.failed(cycle, refused);
       g.metrics_.updates_error_.Increment();
       n::log(n::log_lvl::error, "motis.rt", "RT FETCH ERROR: tag={}, error={}",
              g.tag_, e.what());

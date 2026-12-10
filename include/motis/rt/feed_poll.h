@@ -73,6 +73,47 @@ private:
   std::optional<std::string> body_{};
 };
 
+// Counts the fetches of a GTFS-RT feed and the feed versions they brought, and
+// summarises them in one line per period. Like feed_poll, it has no clock of
+// its own: callers pass the time of the current update cycle.
+struct feed_stats {
+  using time_point = feed_poll::time_point;
+
+  static constexpr auto kPeriod = std::chrono::hours{1};
+
+  // feed_timestamp: the timestamp in the feed header, zero if it has none.
+  void succeeded(time_point now, date::sys_seconds feed_timestamp);
+
+  // refused: the provider answered with HTTP 429.
+  void failed(time_point now, bool refused);
+
+  // Once the current period has lasted kPeriod, returns its summary and starts
+  // a new period at `now`.
+  std::optional<std::string> summary(time_point now);
+
+private:
+  void start_period(time_point now);
+
+  std::optional<time_point> period_start_{};
+  unsigned succeeded_{0U};
+  unsigned failed_{0U};
+  unsigned refused_{0U};
+  unsigned new_{0U};
+
+  // Gaps between consecutive increasing header timestamps in this period.
+  unsigned gaps_{0U};
+  std::chrono::seconds gap_min_{};
+  std::chrono::seconds gap_max_{};
+  std::chrono::seconds gap_sum_{};
+
+  std::optional<date::sys_seconds> last_version_{};
+  bool last_version_in_period_{false};
+};
+
+// Names a feed in log lines: the dataset tag and the URL without user
+// information, query or fragment, which may carry credentials.
+std::string feed_log_name(std::string_view tag, std::string_view url);
+
 // Wait requested by a Retry-After header value (RFC 9110, section 10.2.3):
 // delta-seconds or an IMF-fixdate HTTP-date. Returns std::nullopt if the value
 // cannot be parsed. Values too large to represent saturate, and dates in the
