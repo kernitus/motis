@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <span>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -48,6 +49,15 @@ using alternatives_context = std::variant<
     query_alternatives,
     // precomputed
     std::vector<nigiri::routing::journey>>;
+
+// Each journey leg corresponds to a range of serialised legs.
+void add_journey_fares(
+    nigiri::timetable const&,
+    nigiri::rt_timetable const*,
+    nigiri::routing::journey const&,
+    std::span<nigiri::interval<std::size_t> const> leg_ranges,
+    api::Itinerary&,
+    std::chrono::nanoseconds* fares_time = nullptr);
 
 api::Itinerary journey_to_response(
     osr::ways const*,

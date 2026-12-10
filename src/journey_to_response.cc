@@ -65,33 +65,6 @@ void cleanup_intermodal(api::Itinerary& i) {
   }
 }
 
-struct fare_indices {
-  std::int64_t transfer_idx_;
-  std::int64_t effective_fare_leg_idx_;
-};
-
-std::optional<fare_indices> get_fare_indices(
-    std::optional<std::vector<n::fare_transfer>> const& fares,
-    n::routing::journey::leg const& l) {
-  if (!fares.has_value()) {
-    return std::nullopt;
-  }
-
-  for (auto const [transfer_idx, transfer] : utl::enumerate(*fares)) {
-    for (auto const [eff_fare_leg_idx, eff_fare_leg] :
-         utl::enumerate(transfer.legs_)) {
-      for (auto const* x : eff_fare_leg.joined_leg_) {
-        if (x == &l) {
-          return fare_indices{static_cast<std::int64_t>(transfer_idx),
-                              static_cast<std::int64_t>(eff_fare_leg_idx)};
-        }
-      }
-    }
-  }
-
-  return std::nullopt;
-}
-
 std::optional<std::vector<api::Alert>> get_alerts(
     n::rt::frun const& fr,
     n::alert_stop_match const match,
@@ -281,70 +254,20 @@ std::optional<api::TicketUrls> get_ticketing_urls(
       .ios_ = make(tt.ticketing_links_.ios_[ticketing_idx].view())};
 }
 
-api::Itinerary journey_to_response(
-    osr::ways const* w,
-    osr::lookup const* l,
-    osr::platforms const* pl,
+void add_journey_fares(
     n::timetable const& tt,
-    tag_lookup const& tags,
-    flex::flex_areas const* fl,
-    elevators const* e,
     n::rt_timetable const* rtt,
-    platform_matches_t const* matches,
-    osr::elevation_storage const* elevations,
-    n::shapes_storage const* shapes,
-    gbfs::gbfs_routing_data& gbfs_rd,
-    adr_ext const* ae,
-    tz_map_t const* tz_map,
-    n::routing::journey const& j_in,
-    place_t const& start,
-    place_t const& dest,
-    street_routing_cache_t& cache,
-    osr::bitvec<osr::node_idx_t>* blocked_mem,
-    bool const car_transfers,
-    osr_parameters const& osr_params,
-    api::PedestrianProfileEnum const pedestrian_profile,
-    api::ElevationCostsEnum const elevation_costs,
-    bool const join_interlined_legs,
-    bool const detailed_transfers,
-    bool const detailed_legs,
-    bool const with_fares,
-    bool const with_scheduled_skipped_stops,
-    double const timetable_max_matching_distance,
-    double const max_matching_distance,
-    unsigned const api_version,
-    bool const ignore_start_rental_return_constraints,
-    bool const ignore_dest_rental_return_constraints,
-    n::lang_t const& lang,
-    bool const set_itinerary_id_field,
-    alternatives_context const& alternatives,
-    std::chrono::nanoseconds* fares_time,
-    one_to_many_view const states,
-    vehicle_position_index const* vehicle_positions) {
-  auto const itinerary_start_time = j_in.legs_.front().dep_time_;
-  auto const itinerary_end_time = j_in.legs_.back().arr_time_;
-  auto j = j_in;
-  auto const is_zero_duration_offset = [](n::routing::journey::leg const& l) {
-    return std::holds_alternative<n::routing::offset>(l.uses_) &&
-           l.dep_time_ == l.arr_time_;
-  };
-  if (j.legs_.size() > 1U && is_zero_duration_offset(j.legs_.front())) {
-    j.legs_.erase(j.legs_.begin());
+    n::routing::journey const& journey,
+    std::span<n::interval<std::size_t> const> const leg_ranges,
+    api::Itinerary& itinerary,
+    std::chrono::nanoseconds* const fares_time) {
+  auto const fares_start = std::chrono::steady_clock::now();
+  auto const transfers = n::get_fares(tt, rtt, journey);
+  if (fares_time != nullptr) {
+    *fares_time += std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - fares_start);
   }
-  if (j.legs_.size() > 1U && is_zero_duration_offset(j.legs_.back())) {
-    j.legs_.pop_back();
-  }
-  utl::verify(!j_in.legs_.empty(), "journey without legs");
 
-  auto fares = std::optional<std::vector<n::fare_transfer>>{};
-  if (with_fares) {
-    auto const fares_start = std::chrono::steady_clock::now();
-    fares = n::get_fares(tt, rtt, j);
-    if (fares_time != nullptr) {
-      *fares_time += std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now() - fares_start);
-    }
-  }
   auto const to_fare_media_type =
       [](n::fares::fare_media::fare_media_type const t) {
         using fare_media_type = n::fares::fare_media::fare_media_type;
@@ -410,45 +333,112 @@ api::Itinerary journey_to_response(
     }
     std::unreachable();
   };
+  itinerary.fareTransfers_ = utl::to_vec(
+      transfers, [&](n::fare_transfer const& t) -> api::FareTransfer {
+        return {
+            .rule_ = t.rule_.transform([&](auto&& r) { return to_rule(r); }),
+            .transferProducts_ = t.rule_.and_then([&](auto&& r) {
+              return t.legs_.empty() ? std::nullopt
+                                     : std::optional{to_products(
+                                           tt.fares_[t.legs_.front().src_],
+                                           r.fare_product_)};
+            }),
+            .effectiveFareLegProducts_ = utl::to_vec(t.legs_, [&](auto&& l) {
+              return utl::to_vec(l.rule_, [&](auto&& r) {
+                return to_products(tt.fares_[l.src_], r.fare_product_);
+              });
+            })};
+      });
 
-  auto itinerary = api::Itinerary{
-      .duration_ = to_seconds(itinerary_end_time - itinerary_start_time),
-      .startTime_ = itinerary_start_time,
-      .endTime_ = itinerary_end_time,
-      .transfers_ = std::max(
-          static_cast<std::iterator_traits<
-              decltype(j.legs_)::iterator>::difference_type>(0),
-          utl::count_if(
-              j.legs_,
-              [](n::routing::journey::leg const& leg) {
+  for (auto const [transfer_idx, transfer] : utl::enumerate(transfers)) {
+    for (auto const [fare_leg_idx, fare_leg] : utl::enumerate(transfer.legs_)) {
+      for (auto const* journey_leg : fare_leg.joined_leg_) {
+        auto const input_idx =
+            static_cast<std::size_t>(journey_leg - journey.legs_.data());
+        for (auto const output_idx : leg_ranges[input_idx]) {
+          auto& output = itinerary.legs_[output_idx];
+          // A leg can be part of two chained discounts. Keep its first
+          // transfer index, as in the original route response.
+          if (!output.fareTransferIndex_.has_value()) {
+            output.fareTransferIndex_ = static_cast<std::int64_t>(transfer_idx);
+            output.effectiveFareLegIndex_ =
+                static_cast<std::int64_t>(fare_leg_idx);
+          }
+        }
+      }
+    }
+  }
+}
+
+api::Itinerary journey_to_response(
+    osr::ways const* w,
+    osr::lookup const* l,
+    osr::platforms const* pl,
+    n::timetable const& tt,
+    tag_lookup const& tags,
+    flex::flex_areas const* fl,
+    elevators const* e,
+    n::rt_timetable const* rtt,
+    platform_matches_t const* matches,
+    osr::elevation_storage const* elevations,
+    n::shapes_storage const* shapes,
+    gbfs::gbfs_routing_data& gbfs_rd,
+    adr_ext const* ae,
+    tz_map_t const* tz_map,
+    n::routing::journey const& j_in,
+    place_t const& start,
+    place_t const& dest,
+    street_routing_cache_t& cache,
+    osr::bitvec<osr::node_idx_t>* blocked_mem,
+    bool const car_transfers,
+    osr_parameters const& osr_params,
+    api::PedestrianProfileEnum const pedestrian_profile,
+    api::ElevationCostsEnum const elevation_costs,
+    bool const join_interlined_legs,
+    bool const detailed_transfers,
+    bool const detailed_legs,
+    bool const with_fares,
+    bool const with_scheduled_skipped_stops,
+    double const timetable_max_matching_distance,
+    double const max_matching_distance,
+    unsigned const api_version,
+    bool const ignore_start_rental_return_constraints,
+    bool const ignore_dest_rental_return_constraints,
+    n::lang_t const& lang,
+    bool const set_itinerary_id_field,
+    alternatives_context const& alternatives,
+    std::chrono::nanoseconds* fares_time,
+    one_to_many_view const states,
+    vehicle_position_index const* vehicle_positions) {
+  auto const itinerary_start_time = j_in.legs_.front().dep_time_;
+  auto const itinerary_end_time = j_in.legs_.back().arr_time_;
+  auto j = j_in;
+  auto const is_zero_duration_offset = [](n::routing::journey::leg const& l) {
+    return std::holds_alternative<n::routing::offset>(l.uses_) &&
+           l.dep_time_ == l.arr_time_;
+  };
+  if (j.legs_.size() > 1U && is_zero_duration_offset(j.legs_.front())) {
+    j.legs_.erase(j.legs_.begin());
+  }
+  if (j.legs_.size() > 1U && is_zero_duration_offset(j.legs_.back())) {
+    j.legs_.pop_back();
+  }
+  utl::verify(!j_in.legs_.empty(), "journey without legs");
+
+  auto itinerary =
+      api::Itinerary{
+          .duration_ = to_seconds(itinerary_end_time - itinerary_start_time),
+          .startTime_ = itinerary_start_time,
+          .endTime_ = itinerary_end_time,
+          .transfers_ = std::max(
+              static_cast<std::iterator_traits<
+                  decltype(j.legs_)::iterator>::difference_type>(0),
+              utl::count_if(j.legs_, [](n::routing::journey::leg const& leg) {
                 return holds_alternative<n::routing::journey::run_enter_exit>(
                            leg.uses_) ||
                        odm::is_odm_leg(leg, kOdmTransportMode) ||
                        odm::is_odm_leg(leg, kRideSharingTransportMode);
-              }) -
-              1),
-      .fareTransfers_ =
-          fares.transform([&](std::vector<n::fare_transfer> const& transfers) {
-            return utl::to_vec(
-                transfers, [&](n::fare_transfer const& t) -> api::FareTransfer {
-                  return {.rule_ = t.rule_.transform(
-                              [&](auto&& r) { return to_rule(r); }),
-                          .transferProducts_ = t.rule_.and_then([&](auto&& r) {
-                            return t.legs_.empty()
-                                       ? std::nullopt
-                                       : std::optional{to_products(
-                                             tt.fares_[t.legs_.front().src_],
-                                             r.fare_product_)};
-                          }),
-                          .effectiveFareLegProducts_ =
-                              utl::to_vec(t.legs_, [&](auto&& l) {
-                                return utl::to_vec(l.rule_, [&](auto&& r) {
-                                  return to_products(tt.fares_[l.src_],
-                                                     r.fare_product_);
-                                });
-                              })};
-                });
-          })};
+              }) - 1)};
 
   auto const append = [&](api::Itinerary&& x) {
     itinerary.legs_.insert(end(itinerary.legs_),
@@ -513,7 +503,13 @@ api::Itinerary journey_to_response(
         });
   };
 
+  auto leg_ranges = std::vector<n::interval<std::size_t>>{};
+  if (with_fares) {
+    leg_ranges.reserve(j.legs_.size());
+  }
+
   for (auto const [j_leg_idx, j_leg] : utl::enumerate(j.legs_)) {
+    auto const first_output = itinerary.legs_.size();
     auto const pred =
         itinerary.legs_.empty() ? nullptr : &itinerary.legs_.back();
     auto const fallback_tz =
@@ -580,7 +576,6 @@ api::Itinerary journey_to_response(
               }
               return tags.agency_id(tt, tt.providers_[providers[section]]);
             }();
-            auto const fare_indices = get_fare_indices(fares, j_leg);
 
             auto const check_flag_enter_exit = [&](n::route_flag const f) {
               return enter_stop.is_flag_set(f, nigiri::event_type::kDep) &&
@@ -675,10 +670,6 @@ api::Itinerary journey_to_response(
                     enter_stop.display_name(n::event_type::kDep, lang)}},
                 .cancelled_ = fr.is_cancelled(),
                 .source_ = fmt::to_string(fr.dbg()),
-                .fareTransferIndex_ = fare_indices.transform(
-                    [](auto&& x) { return x.transfer_idx_; }),
-                .effectiveFareLegIndex_ = fare_indices.transform(
-                    [](auto&& x) { return x.effective_fare_leg_idx_; }),
                 .alerts_ = get_alerts(n::rt::frun{tt,
                                                   rtt,
                                                   {.t_ = fr.t_,
@@ -831,8 +822,14 @@ api::Itinerary journey_to_response(
                   std::chrono::minutes{5},
               precomputed));
         });
+    if (with_fares) {
+      leg_ranges.push_back({first_output, itinerary.legs_.size()});
+    }
   }
 
+  if (with_fares) {
+    add_journey_fares(tt, rtt, j, leg_ranges, itinerary, fares_time);
+  }
   cleanup_intermodal(itinerary);
 
   if (set_itinerary_id_field) {

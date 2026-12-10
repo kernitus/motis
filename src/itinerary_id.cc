@@ -690,7 +690,8 @@ api::Itinerary reconstruct_itinerary(
     bool const no_compulsory_reservation,
     n::profile_idx_t const prf_idx,
     first_last_mile_options const& flm,
-    std::vector<n::provider_idx_t> const& allowed_providers) {
+    std::vector<n::provider_idx_t> const& allowed_providers,
+    bool const with_fares) {
   struct leg {
     leg_hint input_;
 
@@ -1108,11 +1109,27 @@ api::Itinerary reconstruct_itinerary(
 
   // === Assemble itinerary. ===
   auto itinerary = api::Itinerary{};
+  // An unresolved transit leg may affect the surrounding transfers.
+  auto const price_journey =
+      with_fares && std::ranges::none_of(legs, [&](leg const& l) {
+        return is_transit(l) && (failed(l) || l.output_.empty());
+      });
+  auto fare_journey = n::routing::journey{};
+  auto leg_ranges = std::vector<n::interval<std::size_t>>{};
   for (auto& l : legs) {
+    if (price_journey && l.transit_.has_value()) {
+      fare_journey.legs_.push_back(*l.transit_);
+      auto const first = itinerary.legs_.size();
+      leg_ranges.push_back({first, first + l.output_.size()});
+    }
     utl::concat(itinerary.legs_, l.output_);
   }
   utl::verify<net::bad_request_exception>(!itinerary.legs_.empty(),
                                           "no legs reconstructed");
+  if (price_journey) {
+    add_journey_fares(stop_times_ep.tt_, rt.rtt_.get(), fare_journey,
+                      leg_ranges, itinerary);
+  }
 
   // === Propagate timezone from the nearest transit stop. ===
   {

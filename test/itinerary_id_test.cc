@@ -87,24 +87,25 @@ TEST(motis, itinerary_id_distinguishes_level_zero_from_no_level) {
 
 api::RefreshItineraryPostBody make_refresh_itinerary_post_body(
     api::Itinerary const& itinerary) {
-  auto const& leg = itinerary.legs_.at(0);
   auto body = api::RefreshItineraryPostBody{};
-  body.id_.legs_.push_back(api::LegId{
-      .displayName_ = leg.displayName_.value(),
-      .tripId_ = leg.tripId_.value(),
-      .fromId_ = leg.from_.stopId_.value(),
-      .fromLat_ = leg.from_.lat_,
-      .fromLon_ = leg.from_.lon_,
-      .fromLevel_ = leg.from_.level_,
-      .toId_ = leg.to_.stopId_.value(),
-      .toLat_ = leg.to_.lat_,
-      .toLon_ = leg.to_.lon_,
-      .toLevel_ = leg.to_.level_,
-      .schedStart_ = leg.scheduledStartTime_.get_unixtime_seconds(),
-      .schedEnd_ = leg.scheduledEndTime_.get_unixtime_seconds(),
-      .mode_ = leg.mode_,
-      .scheduled_ = leg.scheduled_,
-  });
+  for (auto const& leg : itinerary.legs_) {
+    body.id_.legs_.push_back(api::LegId{
+        .displayName_ = leg.displayName_.value_or(""),
+        .tripId_ = leg.tripId_.value_or(""),
+        .fromId_ = leg.from_.stopId_.value_or(""),
+        .fromLat_ = leg.from_.lat_,
+        .fromLon_ = leg.from_.lon_,
+        .fromLevel_ = leg.from_.level_,
+        .toId_ = leg.to_.stopId_.value_or(""),
+        .toLat_ = leg.to_.lat_,
+        .toLon_ = leg.to_.lon_,
+        .toLevel_ = leg.to_.level_,
+        .schedStart_ = leg.scheduledStartTime_.get_unixtime_seconds(),
+        .schedEnd_ = leg.scheduledEndTime_.get_unixtime_seconds(),
+        .mode_ = leg.mode_,
+        .scheduled_ = leg.scheduled_,
+    });
+  }
   return boost::json::value_to<api::RefreshItineraryPostBody>(
       boost::json::value_from(body));
 }
@@ -598,6 +599,101 @@ TEST(motis, refresh_itinerary_endpoint_reconstructs_itinerary) {
   // Routing params (detailedLegs=false) are query params on the POST url; the
   // body carries only the id.
   EXPECT_EQ(get_res, refresh_post(query.to_url("?"), body));
+}
+
+TEST(motis, refresh_itinerary_prices_a_transfer_across_two_boardings) {
+  auto const cfg = make_config(R"(
+# agency.txt
+agency_id,agency_name,agency_url,agency_timezone
+operator,City Transit,https://example.test,Europe/Berlin
+
+# stops.txt
+stop_id,stop_name,stop_lat,stop_lon
+A,Canal Square,49.8700,8.6300
+B,Market Gate,50.1000,8.6600
+C,Library,50.1010,8.6610
+D,Harbour Bridge,50.1500,8.7000
+
+# routes.txt
+route_id,agency_id,route_short_name,route_type
+R1,operator,1,3
+R2,operator,2,0
+
+# trips.txt
+route_id,service_id,trip_id
+R1,S1,T1
+R2,S1,T2
+
+# stop_times.txt
+trip_id,arrival_time,departure_time,stop_id,stop_sequence
+T1,10:00:00,10:00:00,A,1
+T1,10:20:00,10:20:00,B,2
+T2,10:30:00,10:30:00,C,1
+T2,10:50:00,10:50:00,D,2
+
+# transfers.txt
+from_stop_id,to_stop_id,transfer_type,min_transfer_time
+B,C,2,180
+
+# calendar_dates.txt
+service_id,date,exception_type
+S1,20190501,1
+
+# fare_products.txt
+fare_product_id,fare_product_name,amount,currency
+city,City single,2.50,EUR
+
+# fare_leg_rules.txt
+leg_group_id,fare_product_id
+city,city
+
+# fare_transfer_rules.txt
+from_leg_group_id,to_leg_group_id,transfer_count,duration_limit,duration_limit_type,fare_transfer_type
+city,city,-1,3600,1,0
+)");
+  auto data = import_test_data(cfg, "refresh_itinerary_fares");
+  auto const routing = utl::init_from<ep::routing>(data).value();
+  auto const plan = routing(
+      "/api/v6/plan?fromPlace=test_A&toPlace=test_D&time=2019-05-01T07:30Z"
+      "&timetableView=true&withFares=true");
+  ASSERT_FALSE(plan.itineraries_.empty());
+  auto const& original = plan.itineraries_.front();
+  auto const refresh = utl::init_from<ep::refresh_itinerary>(data).value();
+  auto const refresh_post =
+      utl::init_from<ep::refresh_itinerary_post>(data).value();
+  auto const body = make_refresh_itinerary_post_body(original);
+  auto query = api::refreshItinerary_params{};
+  query.itineraryId_ = original.id_;
+  EXPECT_FALSE(refresh(query.to_url("?")).fareTransfers_.has_value());
+  query.withFares_ = true;
+
+  auto const check_fares = [&](api::Itinerary const& itinerary) {
+    ASSERT_TRUE(itinerary.fareTransfers_.has_value());
+    ASSERT_EQ(1U, itinerary.fareTransfers_->size());
+    auto const& ticket = itinerary.fareTransfers_->front();
+    EXPECT_EQ(api::FareTransferRuleEnum::A_AB, ticket.rule_);
+    ASSERT_EQ(2U, ticket.effectiveFareLegProducts_.size());
+    for (auto const& product_options : ticket.effectiveFareLegProducts_) {
+      ASSERT_EQ(1U, product_options.size());
+      ASSERT_EQ(1U, product_options.front().size());
+      auto const& product = product_options.front().front();
+      EXPECT_EQ("EUR", product.currency_);
+      EXPECT_DOUBLE_EQ(2.50, product.amount_);
+    }
+    ASSERT_EQ(3U, itinerary.legs_.size());
+    EXPECT_EQ(api::ModeEnum::BUS, itinerary.legs_[0].mode_);
+    EXPECT_EQ(0, itinerary.legs_[0].fareTransferIndex_);
+    EXPECT_EQ(0, itinerary.legs_[0].effectiveFareLegIndex_);
+    EXPECT_EQ(api::ModeEnum::WALK, itinerary.legs_[1].mode_);
+    EXPECT_FALSE(itinerary.legs_[1].fareTransferIndex_.has_value());
+    EXPECT_FALSE(itinerary.legs_[1].effectiveFareLegIndex_.has_value());
+    EXPECT_EQ(api::ModeEnum::TRAM, itinerary.legs_[2].mode_);
+    EXPECT_EQ(0, itinerary.legs_[2].fareTransferIndex_);
+    EXPECT_EQ(1, itinerary.legs_[2].effectiveFareLegIndex_);
+  };
+  check_fares(original);
+  check_fares(refresh(query.to_url("?")));
+  check_fares(refresh_post(query.to_url("?"), body));
 }
 
 TEST(motis, refresh_itinerary_matches_scheduled_then_applies_realtime) {
