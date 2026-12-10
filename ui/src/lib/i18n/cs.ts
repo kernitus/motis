@@ -7,6 +7,7 @@ const translations: Translations = {
 	fareUnavailable: 'Jízdné pro tento úsek není k dispozici',
 	journeyDetails: 'Detail cesty',
 	refreshItinerary: 'Obnovit cestu',
+	changedJourneyNotUpdated: 'Cesta se změněným úsekem se neobnovuje',
 	transfers: 'přestupy',
 	walk: 'Pěšky',
 	bike: 'Kolo',
@@ -42,6 +43,7 @@ const translations: Translations = {
 		near: (stop) => `Poblíž zastávky ${stop}`
 	},
 	tripProgress: {
+		nextStop: (stop) => `Další zastávka · ${stop}`,
 		estimatedNext: (stop) => `Předpokládaná další zastávka · ${stop}`,
 		estimatedAt: (stop) => `Předpokládaná poloha · ${stop}`,
 		basedOnTimes: 'Podle časů na zastávkách',

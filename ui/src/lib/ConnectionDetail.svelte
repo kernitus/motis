@@ -40,7 +40,12 @@
 	import { page } from '$app/state';
 	import VehiclePositionIndicator from './VehiclePosition.svelte';
 	import VehicleSignal from './VehicleSignal.svelte';
-	import { getTripOperatingPeriod, getTripProgress, type TripProgress } from './tripProgress';
+	import {
+		getTripOperatingPeriod,
+		getTripProgress,
+		upcomingStopIndex,
+		type TripProgress
+	} from './tripProgress';
 	import { vehicleClock, vehiclePositionAge, vehiclePositionStaleAfter } from './vehicleClock';
 	const {
 		itinerary
@@ -56,6 +61,8 @@
 	const tripProgress = $derived(
 		standaloneLeg ? getTripProgress(standaloneLeg, $vehicleClock) : undefined
 	);
+	const upcomingIndex = $derived(upcomingStopIndex(tripProgress));
+	const lastStopIndex = $derived((standaloneLeg?.intermediateStops?.length ?? 0) + 1);
 	const operatingPeriod = $derived(
 		standaloneLeg && !standaloneLeg.cancelled && !tripProgress
 			? getTripOperatingPeriod(standaloneLeg)
@@ -87,11 +94,25 @@
 		now - Date.parse(position.observedAt) >= vehiclePositionStaleAfter;
 
 	const markerAt = (progress: TripProgress | undefined, index: number) => {
-		if (progress?.stopIndex === index) return progress;
-		if (progress?.kind === 'observed' && progress.estimate?.stopIndex === index) {
-			return progress.estimate;
+		if (progress?.stopIndex === index) {
+			return { progress, between: progress.kind === 'estimated' && !progress.atStop };
+		}
+		if (progress?.kind !== 'observed') return;
+		if (progress.estimate?.stopIndex === index) {
+			return { progress: progress.estimate, between: !progress.estimate.atStop };
+		}
+		if (progress.stopIndex === undefined && progress.nextStopIndex === index) {
+			return { progress, between: true };
 		}
 	};
+
+	type ProgressState = 'passed' | 'next' | undefined;
+	const progressState = (index: number): ProgressState =>
+		upcomingIndex === undefined || index > upcomingIndex
+			? undefined
+			: index < upcomingIndex
+				? 'passed'
+				: 'next';
 
 	function revealCall(index: number) {
 		const row = document.getElementById(`${stopListId}-call-${index}`);
@@ -181,9 +202,12 @@
 		const newLegs: Leg[] = [...altIngress, newTransit, ...altEgress];
 		const updated = [...legs];
 		updated.splice(ingressStart, egressEnd - ingressStart, ...newLegs);
+		// The server cannot rebuild an edited journey, so it gets an empty id, like
+		// any journey that cannot be refreshed, and is not refreshed back into the
+		// original one.
 		pushState('', {
 			...page.state,
-			selectedItinerary: { ...itinerary, legs: updated, fareTransfers: undefined }
+			selectedItinerary: { ...itinerary, id: '', legs: updated, fareTransfers: undefined }
 		});
 	};
 </script>
@@ -195,12 +219,10 @@
 			aria-hidden="true"
 			class="absolute z-10 grid size-5 place-items-center rounded-full bg-background {terminal
 				? '-left-3'
-				: '-left-7 sm:-left-9'} {marker.kind === 'estimated' && !marker.atStop
-				? '-top-2'
-				: 'top-0.5'}"
+				: '-left-7 sm:-left-9'} {marker.between ? '-top-2' : 'top-0.5'}"
 		>
-			{#if marker.kind === 'observed'}
-				<VehicleSignal stale={isStale(marker.position, $vehicleClock)} class="size-4" />
+			{#if marker.progress.kind === 'observed'}
+				<VehicleSignal stale={isStale(marker.progress.position, $vehicleClock)} class="size-4" />
 			{:else}
 				<Clock3 class="size-4 text-muted-foreground" />
 			{/if}
@@ -243,6 +265,14 @@
 					<p class="break-words text-muted-foreground">
 						{@render revealLocation(observationPlace(progress), progress.stopIndex)}
 					</p>
+					{#if !progress.stale && progress.stopIndex === undefined && progress.nextStop}
+						<p class="break-words">
+							{@render revealLocation(
+								t.tripProgress.nextStop(progress.nextStop.name),
+								progress.nextStopIndex
+							)}
+						</p>
+					{/if}
 				</div>
 			</div>
 		{/if}
@@ -276,16 +306,18 @@
 	isStartOrEnd: number,
 	prevScheduledTimestamp: string | undefined,
 	hidePlatform?: boolean,
-	vehiclePosition?: VehiclePosition
+	vehiclePosition?: VehiclePosition,
+	state?: ProgressState
 )}
-	{@const textColor = isStartOrEnd == 0 ? '' : 'font-semibold'}
+	{@const textColor = state === 'next' ? 'font-bold' : isStartOrEnd == 0 ? '' : 'font-semibold'}
+	{@const passedColor = state === 'passed' ? 'text-muted-foreground' : ''}
 	<DaySeparator
 		class="mb-2"
 		previous={prevScheduledTimestamp}
 		timestamp={scheduledTimestamp}
 		timeZone={p.tz}
 	/>
-	<div class="flex items-baseline w-full {textColor}">
+	<div class="flex items-baseline w-full {textColor} {passedColor}">
 		<div
 			class="grid shrink-0 tabular-nums {hasVehiclePositions
 				? 'grid-cols-[4.5rem_minmax(4.25rem,max-content)] md:grid-cols-[4.75rem_minmax(4.75rem,max-content)]'
@@ -315,8 +347,9 @@
 				<div class="flex items-center justify-between">
 					<div class="flex flex-row items-center justify-center">
 						<Button
-							class="text-[length:inherit] leading-none justify-normal text-wrap p-0 text-left {textColor}"
+							class="text-[length:inherit] leading-none justify-normal text-wrap p-0 text-left {textColor} {passedColor}"
 							variant="link"
+							aria-current={state === 'next' ? 'step' : undefined}
 							onclick={() => onClickStop(p.name, p.stopId!, new Date(timestamp))}
 						>
 							{p.name}
@@ -361,7 +394,7 @@
 					{/if}
 				</div>
 			{:else}
-				<span>{p.name || p.flex}</span>
+				<span aria-current={state === 'next' ? 'step' : undefined}>{p.name || p.flex}</span>
 			{/if}
 		</div>
 	</div>
@@ -504,7 +537,8 @@
 						-1,
 						pred?.scheduledEndTime,
 						false,
-						l === standaloneLeg ? undefined : l.vehiclePosition
+						l === standaloneLeg ? undefined : l.vehiclePosition,
+						progressState(0)
 					)}
 				</div>
 				<div class="flex items-center">
@@ -704,6 +738,7 @@
 						</summary>
 						<div class="grid gap-2 items-start content-start pb-2">
 							{#each l.intermediateStops! as s, i (i)}
+								{@const state = progressState(i + 1)}
 								<div
 									class="relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
 									id={l === standaloneLeg ? `${stopListId}-call-${i + 1}` : undefined}
@@ -716,7 +751,10 @@
 										s,
 										l.mode,
 										0,
-										undefined
+										undefined,
+										false,
+										undefined,
+										state
 									)}
 								</div>
 							{/each}
@@ -771,19 +809,13 @@
 	{/each}
 	<div
 		class="relative pl-4 md:pl-6 left-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-		id={standaloneLeg
-			? `${stopListId}-call-${(standaloneLeg.intermediateStops?.length ?? 0) + 1}`
-			: undefined}
+		id={standaloneLeg ? `${stopListId}-call-${lastStopIndex}` : undefined}
 	>
 		<div
 			class="absolute left-[-9px] w-[15px] h-[15px] rounded-full"
 			style={routeColor(lastLeg!)}
 		></div>
-		{@render progressMarker(
-			tripProgress,
-			(standaloneLeg?.intermediateStops?.length ?? 0) + 1,
-			true
-		)}
+		{@render progressMarker(tripProgress, lastStopIndex, true)}
 		<div class="relative top-[-6px] mb-[-6px]">
 			{@render stopTimes(
 				lastLeg!.endTime,
@@ -792,7 +824,10 @@
 				lastLeg!.to,
 				lastLeg!.mode,
 				1,
-				isTransitLeg(lastLeg!) ? lastLeg!.scheduledStartTime : lastLeg!.startTime
+				isTransitLeg(lastLeg!) ? lastLeg!.scheduledStartTime : lastLeg!.startTime,
+				false,
+				undefined,
+				progressState(lastStopIndex)
 			)}
 		</div>
 	</div>

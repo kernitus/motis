@@ -43,7 +43,11 @@
 	import { Button } from '$lib/components/ui/button';
 	import ItineraryGeoJson from '$lib/map/itineraries/ItineraryGeoJSON.svelte';
 	import TripPositionMarker from '$lib/map/itineraries/TripPositionMarker.svelte';
-	import { isValidObservation } from '$lib/vehicleClock';
+	import {
+		isValidObservation,
+		updateVehicleClock,
+		vehiclePositionRefreshInterval
+	} from '$lib/vehicleClock';
 	import * as maplibregl from 'maplibre-gl';
 	import { browser } from '$app/environment';
 	import {
@@ -65,7 +69,7 @@
 	import { language, t } from '$lib/i18n/translation';
 	import { pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { preprocessItinerary, updateItinerary } from '$lib/preprocessItinerary';
+	import { isTransitLeg, preprocessItinerary, updateItinerary } from '$lib/preprocessItinerary';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as Select from '$lib/components/ui/select';
 	import DeparturesMask from '$lib/DeparturesMask.svelte';
@@ -789,6 +793,14 @@
 		)
 	);
 
+	// Planned journeys with a transit leg always carry an id, so one without an id
+	// had a leg swapped for an alternative here and cannot be refreshed.
+	const changedJourney = $derived(
+		!page.state.tripId &&
+			!page.state.selectedItinerary?.id &&
+			!!page.state.selectedItinerary?.legs.some(isTransitLeg)
+	);
+
 	const refreshSelectedItinerary = async (quiet = false) => {
 		const tripId = page.state.tripId;
 		const itineraryId = page.state.selectedItinerary?.id;
@@ -801,7 +813,8 @@
 			if (tripId) {
 				const refreshed = await loadTrip(tripId, quiet);
 				if (refreshed && openTripId === tripId && page.state.selectedItinerary) {
-					replaceState('', { ...page.state, selectedItinerary: refreshed });
+					updateVehicleClock();
+					replaceState(location.href, { ...page.state, selectedItinerary: refreshed });
 				}
 				return;
 			}
@@ -821,12 +834,13 @@
 
 			if (error) {
 				console.log(error);
-				alert(String((error as Record<string, unknown>).error?.toString() ?? error));
+				if (!quiet) alert(String((error as Record<string, unknown>).error?.toString() ?? error));
 				return;
 			}
 			if (refreshed && !page.state.tripId && page.state.selectedItinerary?.id === itineraryId) {
 				updateItinerary(refreshed, from, to);
-				replaceState('', {
+				updateVehicleClock();
+				replaceState(location.href, {
 					...page.state,
 					selectedItinerary: refreshed
 				});
@@ -840,11 +854,11 @@
 	};
 
 	$effect(() => {
-		if (!openTripId) return;
+		if (!openTripId && !(activeTab === 'connections' && page.state.selectedItinerary?.id)) return;
 		const refresh = () => {
 			if (!document.hidden) void refreshSelectedItinerary(true);
 		};
-		const timer = window.setInterval(refresh, 60_000);
+		const timer = window.setInterval(refresh, vehiclePositionRefreshInterval);
 		document.addEventListener('visibilitychange', refresh);
 		return () => {
 			window.clearInterval(timer);
@@ -1038,7 +1052,11 @@
 			);
 		}
 	};
-	const cameraSelection = $derived(openTripId ?? page.state.selectedItinerary);
+	// A refresh stores a new itinerary object for the same journey; keying on its
+	// id keeps the camera where the user moved it.
+	const cameraSelection = $derived(
+		openTripId ?? (page.state.selectedItinerary?.id || page.state.selectedItinerary)
+	);
 
 	$effect(() => {
 		if (map) {
@@ -1297,8 +1315,8 @@
 						<Button
 							variant="ghost"
 							size="icon"
-							title={t.refreshItinerary}
-							aria-label={t.refreshItinerary}
+							title={changedJourney ? t.changedJourneyNotUpdated : t.refreshItinerary}
+							aria-label={changedJourney ? t.changedJourneyNotUpdated : t.refreshItinerary}
 							disabled={refreshingItinerary ||
 								(!page.state.tripId && !page.state.selectedItinerary.id)}
 							onclick={() => refreshSelectedItinerary()}
@@ -1320,6 +1338,9 @@
 					class={'p-2 md:p-4 overflow-y-auto overflow-x-hidden min-h-0 ' +
 						(showMap ? 'md:max-h-[60vh]' : '')}
 				>
+					{#if changedJourney}
+						<p class="mb-2 text-sm text-muted-foreground">{t.changedJourneyNotUpdated}</p>
+					{/if}
 					<ConnectionDetail itinerary={page.state.selectedItinerary} />
 				</div>
 			</Card>

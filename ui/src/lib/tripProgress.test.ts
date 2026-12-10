@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Leg, Place } from '@motis-project/motis-client';
-import { getTripProgress } from './tripProgress';
+import { getTripProgress, upcomingStopIndex } from './tripProgress';
 
 const time = (hhmm: string) => `2026-12-${hhmm.startsWith('23:') ? '09' : '10'}T${hhmm}:00Z`;
 
@@ -73,9 +73,6 @@ describe('trip progress', () => {
 			atStop: false
 		});
 		expect(
-			at('23:59', { ...rail, intermediateStops: [{ ...square, arrival: time('23:40') }] })
-		).toBeUndefined();
-		expect(
 			at('23:59', {
 				...rail,
 				intermediateStops: [
@@ -87,6 +84,300 @@ describe('trip progress', () => {
 				]
 			})
 		).toMatchObject({ kind: 'estimated', stopIndex: 1 });
+		expect(
+			at('23:59', { ...rail, intermediateStops: [{ ...square, arrival: time('23:40') }] })
+		).toBeUndefined();
+	});
+
+	it('keeps the estimate when stop times go backwards behind the vehicle or dip ahead of it', () => {
+		const museum = place('Museum', 53.365, '00:06', '00:06');
+		const behind: Leg = {
+			...rail,
+			intermediateStops: [
+				square,
+				{ ...library, arrival: time('23:58'), departure: time('23:58') },
+				museum
+			]
+		};
+		expect(at('00:08', behind)).toMatchObject({
+			kind: 'estimated',
+			stop: terminal,
+			stopIndex: 4,
+			atStop: false
+		});
+		const dipAhead: Leg = {
+			...rail,
+			intermediateStops: [square, { ...library, arrival: time('00:02'), departure: time('00:02') }]
+		};
+		expect(at('23:59', dipAhead)).toMatchObject({
+			kind: 'estimated',
+			stop: square,
+			stopIndex: 1,
+			atStop: false
+		});
+	});
+
+	it('gives no estimate when times step backwards right where the vehicle is', () => {
+		const late: Leg = {
+			...rail,
+			startTime: time('10:00'),
+			scheduledStartTime: time('10:00'),
+			endTime: time('10:19'),
+			scheduledEndTime: time('10:19'),
+			intermediateStops: [
+				place('Square', square.lat, '10:14', '10:15'),
+				{
+					...place('Library', library.lat, '10:17', '10:17'),
+					scheduledArrival: time('10:07'),
+					scheduledDeparture: time('10:07'),
+					arrivalTimestampReason: 'INCONSISTENT_RT',
+					departureTimestampReason: 'INCONSISTENT_RT'
+				}
+			]
+		};
+		expect(at('10:16', late)).toBeUndefined();
+		expect(at('10:05', late)).toMatchObject({ kind: 'estimated', stopIndex: 1, atStop: false });
+	});
+
+	it('gives no estimate when the current time fits between more than one pair of stops', () => {
+		const twoPlaces: Leg = {
+			...rail,
+			intermediateStops: [square, { ...library, arrival: time('23:57'), departure: time('23:57') }]
+		};
+		expect(at('23:59', twoPlaces)).toBeUndefined();
+	});
+
+	it('places a fresh GPS report between the two stops whose route it lies on', () => {
+		const between = (lat: number, lon = -6.25): Leg => ({
+			...rail,
+			vehiclePosition: { lat, lon, observedAt: time('00:04') }
+		});
+		expect(at('00:05', between(53.3575))).toMatchObject({
+			kind: 'observed',
+			stale: false,
+			stopIndex: undefined,
+			nextStop: library,
+			nextStopIndex: 2,
+			estimate: undefined
+		});
+		// About 200 m beside the line between Square and Library.
+		expect(at('00:05', between(53.3575, -6.247))).toMatchObject({ nextStopIndex: 2 });
+		// About 330 m beside it, so the vehicle is off its route and the stop times stand in.
+		expect(at('00:05', between(53.3575, -6.245))).toMatchObject({
+			kind: 'observed',
+			stale: false,
+			stopIndex: undefined,
+			nextStopIndex: undefined,
+			estimate: { kind: 'estimated', stop: library, stopIndex: 2 }
+		});
+		// A skipped stop is left out of the stretches.
+		expect(
+			at('00:05', {
+				...between(53.3575),
+				intermediateStops: [square, { ...library, cancelled: true }]
+			})
+		).toMatchObject({ nextStop: terminal, nextStopIndex: 3 });
+		// A stale report relies on the stop times instead.
+		expect(at('00:07', between(53.3575))).toMatchObject({
+			stale: true,
+			nextStopIndex: undefined,
+			estimate: { stopIndex: 3 }
+		});
+	});
+
+	it('settles a report on a route that doubles back by the stop times at the time of the report', () => {
+		const outward = place('Square', square.lat, '00:05', '00:05');
+		const turn = place('Library', library.lat, '00:10', '00:12');
+		const returnToSquare = place('Square', square.lat, '00:17', '00:17');
+		const outAndBack: Leg = {
+			...rail,
+			from: origin,
+			to: { ...origin, stopId: 'harbour_return' },
+			startTime: time('00:00'),
+			scheduledStartTime: time('00:00'),
+			endTime: time('00:22'),
+			scheduledEndTime: time('00:22'),
+			intermediateStops: [outward, turn, returnToSquare]
+		};
+		const reportAt = (hhmm: string): Leg => ({
+			...outAndBack,
+			vehiclePosition: { lat: 53.3575, lon: -6.25, observedAt: time(hhmm) }
+		});
+		expect(at('00:08', reportAt('00:07'))).toMatchObject({ nextStop: turn, nextStopIndex: 2 });
+		expect(at('00:15', reportAt('00:14'))).toMatchObject({
+			nextStop: returnToSquare,
+			nextStopIndex: 3
+		});
+		expect(at('00:04', reportAt('00:02'))).toMatchObject({
+			kind: 'observed',
+			stopIndex: undefined,
+			nextStopIndex: undefined,
+			estimate: { stopIndex: 1 }
+		});
+	});
+
+	it('keeps a report on a spur to the pass that the stop times expect', () => {
+		// Positions in metres along the spur and across it, near the rail fixture.
+		const spot = (
+			name: string,
+			along: number,
+			across: number,
+			arrival: string,
+			departure = arrival
+		) => ({
+			...place(name, 53.35 + along / 111_195, arrival, departure),
+			lon: -6.25 + across / 66_380
+		});
+		const outward = [spot('Quay', 300, 0, '10:02'), spot('Mill', 600, 0, '10:04')];
+		const tip = spot('Point', 900, 0, '10:06', '10:08');
+		const back = [spot('Mill', 680, 15, '10:10'), spot('Quay', 380, 15, '10:12')];
+		const spur: Leg = {
+			...rail,
+			from: spot('Harbour', 0, 0, '10:00'),
+			to: spot('Harbour', 80, 15, '10:14'),
+			startTime: time('10:00'),
+			scheduledStartTime: time('10:00'),
+			endTime: time('10:14'),
+			scheduledEndTime: time('10:14'),
+			intermediateStops: [...outward, tip, ...back]
+		};
+		const report = (across: number, observedAt: string): Leg => ({
+			...spur,
+			vehiclePosition: {
+				lat: 53.35 + 370 / 111_195,
+				lon: -6.25 + across / 66_380,
+				observedAt: time(observedAt)
+			}
+		});
+		// Outward, 70 m past Quay and 18 m from the return Quay: heading for Mill.
+		expect(at('10:03', report(0, '10:02'))).toMatchObject({
+			kind: 'observed',
+			stopIndex: undefined,
+			nextStop: outward[1],
+			nextStopIndex: 2,
+			estimate: undefined
+		});
+		// On the way back, 10 m past the return Quay.
+		expect(at('10:13', report(15, '10:12'))).toMatchObject({
+			stop: back[1],
+			stopIndex: 5,
+			nextStopIndex: 6
+		});
+		// While the stop times put the vehicle at the end of the spur, neither pass fits.
+		expect(at('10:07', report(0, '10:07'))).toMatchObject({
+			kind: 'observed',
+			stopIndex: undefined,
+			nextStopIndex: undefined,
+			estimate: { stop: tip, stopIndex: 3, atStop: true }
+		});
+	});
+
+	it('keeps a vehicle at its stop until the departure time, wherever it waits', () => {
+		const report = (lat: number, lon: number, observedAt: string): Leg => ({
+			...rail,
+			vehiclePosition: { lat, lon, observedAt: time(observedAt) }
+		});
+		// On layover 60 m up the line from the first stop.
+		const layover = at('23:52', report(origin.lat + 60 / 111_195, origin.lon, '23:51'));
+		expect(layover).toMatchObject({
+			kind: 'observed',
+			stop: origin,
+			stopIndex: 0,
+			nextStopIndex: undefined,
+			estimate: undefined
+		});
+		expect(upcomingStopIndex(layover)).toBe(0);
+		// On layover well away from the route: nothing is passed yet.
+		const depot = at('23:52', report(origin.lat, -6.2, '23:51'));
+		expect(depot).toMatchObject({ stopIndex: undefined, nextStopIndex: undefined });
+		expect(upcomingStopIndex(depot)).toBeUndefined();
+		// Dwelling 60 m beyond Square before its departure, then leaving it.
+		const beyondSquare = square.lat + 60 / 111_195;
+		expect(at('00:02', report(beyondSquare, square.lon, '00:02'))).toMatchObject({
+			stop: square,
+			stopIndex: 1
+		});
+		expect(at('00:03', report(beyondSquare, square.lon, '00:03'))).toMatchObject({
+			stopIndex: undefined,
+			nextStop: library,
+			nextStopIndex: 2
+		});
+	});
+
+	it('keeps a report on its own pass when the other pass of a loop is clearly farther away', () => {
+		const spot = (name: string, along: number, across: number, arrival: string) => ({
+			...place(name, 53.35 + along / 111_195, arrival, arrival),
+			lon: -6.25 + across / 66_380
+		});
+		const outward = spot('Quay', 300, 0, '10:02');
+		const loop: Leg = {
+			...rail,
+			from: spot('Harbour', 0, 0, '10:00'),
+			to: spot('Harbour', 0, 200, '10:10'),
+			startTime: time('10:00'),
+			scheduledStartTime: time('10:00'),
+			endTime: time('10:10'),
+			scheduledEndTime: time('10:10'),
+			intermediateStops: [
+				outward,
+				spot('Mill', 600, 0, '10:04'),
+				spot('Point', 600, 200, '10:06'),
+				spot('Quay', 300, 200, '10:08')
+			]
+		};
+		// Exactly on the outward stretch, 200 m from the parallel return.
+		const report = (observedAt: string): Leg => ({
+			...loop,
+			vehiclePosition: {
+				lat: 53.35 + 120 / 111_195,
+				lon: -6.25,
+				observedAt: time(observedAt)
+			}
+		});
+		for (const [observedAt, now] of [
+			['10:01', '10:02'],
+			['10:03', '10:04'],
+			['10:09', '10:10']
+		]) {
+			expect(at(now, report(observedAt))).toMatchObject({
+				stopIndex: undefined,
+				nextStop: outward,
+				nextStopIndex: 1
+			});
+		}
+	});
+
+	it('moves on from a stop once the report is clearly past it towards the next one', () => {
+		const past = (metres: number): Leg => ({
+			...rail,
+			vehiclePosition: {
+				lat: square.lat + metres / 111_195,
+				lon: square.lon,
+				observedAt: time('00:04')
+			}
+		});
+		expect(at('00:05', past(30))).toMatchObject({ stop: square, stopIndex: 1 });
+		expect(at('00:05', past(100))).toMatchObject({
+			stop: undefined,
+			stopIndex: undefined,
+			nextStop: library,
+			nextStopIndex: 2
+		});
+	});
+
+	it('reports the first stop not yet passed for each kind of progress', () => {
+		expect(upcomingStopIndex(undefined)).toBeUndefined();
+		expect(upcomingStopIndex(at('00:02'))).toBe(1);
+		expect(upcomingStopIndex(at('00:04'))).toBe(2);
+		const report = (lat: number, observedAt: string): Leg => ({
+			...rail,
+			vehiclePosition: { lat, lon: -6.25, observedAt: time(observedAt) }
+		});
+		expect(upcomingStopIndex(at('00:04', report(square.lat, '00:03')))).toBe(1);
+		expect(upcomingStopIndex(at('00:04', report(53.3575, '00:03')))).toBe(2);
+		expect(upcomingStopIndex(at('00:07', report(square.lat, '00:02')))).toBe(3);
+		expect(upcomingStopIndex(at('00:12', report(square.lat, '00:02')))).toBeUndefined();
+		expect(upcomingStopIndex(at('00:04', report(53.8, '00:03')))).toBe(2);
 	});
 
 	it('locates the observation by tram stop geography even when the report targets a different stop', () => {

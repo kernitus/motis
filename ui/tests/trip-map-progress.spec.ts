@@ -2,6 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import polyline from '@mapbox/polyline';
 import type { Itinerary, Leg, Place, VehiclePosition } from '@motis-project/motis-client';
 
+// Links fade between colours, so settle any running transition before reading one.
+const colourAfterTransitions = (el: Element) => {
+	for (const animation of el.getAnimations()) animation.finish();
+	return getComputedStyle(el).color;
+};
+
 const now = '2026-12-10T09:05:00Z';
 const tripId = '20261210_09:00_test_r1';
 
@@ -30,7 +36,7 @@ const firstReport: VehiclePosition = {
 	nearbyStopName: quay.name
 };
 const movedReport: VehiclePosition = {
-	observedAt: '2026-12-10T09:05:50Z',
+	observedAt: '2026-12-10T09:04:58Z',
 	lat: 53.35,
 	lon: -6.25,
 	nearbyStreetName: 'Harbour Road'
@@ -136,14 +142,21 @@ test('opening a train follows its reports and shows a clearly labelled stop esti
 	});
 	const originalTransform = await firstMarker.evaluate((el) => getComputedStyle(el).transform);
 	await page.locator('summary').filter({ hasText: '2 intermediate stops' }).click();
-	const quayRow = page
-		.getByRole('button', { name: quay.name, exact: true })
-		.locator(
+	const stopName = (p: Place) => page.getByRole('button', { name: p.name, exact: true });
+	const stopRow = (p: Place) =>
+		stopName(p).locator(
 			'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " relative ")][1]'
 		);
+	const textColour = (p: Place) => stopName(p).evaluate(colourAfterTransitions);
+	const quayRow = stopRow(quay);
 	await expect(quayRow.locator('svg.lucide-rss')).toBeVisible();
+	await expect(stopName(quay)).toHaveAttribute('aria-current', 'step');
 
-	const refreshTrip = async (minutes = 1) => {
+	// Moving the clock on fires the refresh timer once. The refresh button is
+	// disabled while a refresh runs, so once it is enabled again after the
+	// response, the page has applied that response and can start the next one.
+	const refreshButton = page.getByRole('button', { name: 'Refresh journey' });
+	const advance = async (milliseconds: number) => {
 		await Promise.all([
 			page.waitForResponse(
 				(r) =>
@@ -151,25 +164,36 @@ test('opening a train follows its reports and shows a clearly labelled stop esti
 					new URL(r.url()).searchParams.get('tripId') === tripId &&
 					r.ok()
 			),
-			page.clock.fastForward(minutes * 60_000)
+			page.clock.fastForward(milliseconds)
 		]);
+		await expect(refreshButton).toBeEnabled();
 	};
 	position = movedReport;
-	await refreshTrip();
+	await advance(10_000);
 	await expect(page.getByText('Near Harbour Road', { exact: true })).toBeVisible();
+	const nextStop = page.getByRole('button', { name: 'Next stop · Hill Station', exact: true });
+	await expect(nextStop).toBeVisible();
+	await expect(stopName(hill)).toHaveAttribute('aria-current', 'step');
+	await expect(stopRow(hill).locator('svg.lucide-rss')).toBeVisible();
+	await expect(stopName(quay)).not.toHaveAttribute('aria-current', 'step');
+	const passedColour = await textColour(from);
+	expect(await textColour(quay)).toBe(passedColour);
+	expect(await textColour(hill)).not.toBe(passedColour);
+	expect(await textColour(to)).not.toBe(passedColour);
 	await expect
 		.poll(() => firstMarker.evaluate((el) => getComputedStyle(el).transform))
 		.not.toBe(originalTransform);
 
-	await refreshTrip(3);
+	await advance(3 * 60_000);
 	await expect(markers.getByRole('button', { name: 'Stale GPS report' })).toBeVisible();
 	await expect(page.getByText('Based on stop times', { exact: true })).toBeVisible();
+	await expect(nextStop).toHaveCount(0);
 	await expect(
 		markers.getByText('Estimated next stop · Hill Station', { exact: true })
 	).toBeVisible();
 
 	position = undefined;
-	await refreshTrip();
+	await advance(2 * 60_000);
 	await expect(
 		markers.getByRole('button', { name: /^(Vehicle position|Stale GPS report)$/ })
 	).toHaveCount(0);

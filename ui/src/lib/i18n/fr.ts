@@ -7,6 +7,7 @@ const translations: Translations = {
 	fareUnavailable: 'Tarif indisponible pour ce trajet',
 	journeyDetails: 'Détails du voyage',
 	refreshItinerary: 'Actualiser le voyage',
+	changedJourneyNotUpdated: 'Un voyage dont une étape a été changée n’est pas actualisé',
 	walk: 'À pied',
 	bike: 'Vélo',
 	cargoBike: 'Vélo Cargo',
@@ -41,6 +42,7 @@ const translations: Translations = {
 		near: (stop) => `Près de ${stop}`
 	},
 	tripProgress: {
+		nextStop: (stop) => `Prochain arrêt · ${stop}`,
 		estimatedNext: (stop) => `Prochain arrêt estimé · ${stop}`,
 		estimatedAt: (stop) => `Position estimée à ${stop}`,
 		basedOnTimes: 'D’après les horaires aux arrêts',

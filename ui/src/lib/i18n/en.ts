@@ -7,6 +7,7 @@ const translations: Translations = {
 	fareUnavailable: 'Fare unavailable for this leg',
 	journeyDetails: 'Journey Details',
 	refreshItinerary: 'Refresh journey',
+	changedJourneyNotUpdated: 'A journey with a changed leg is not updated',
 	transfers: 'transfers',
 	walk: 'Walk',
 	bike: 'Bike',
@@ -42,6 +43,7 @@ const translations: Translations = {
 		near: (stop) => `Near ${stop}`
 	},
 	tripProgress: {
+		nextStop: (stop) => `Next stop · ${stop}`,
 		estimatedNext: (stop) => `Estimated next stop · ${stop}`,
 		estimatedAt: (stop) => `Estimated at ${stop}`,
 		basedOnTimes: 'Based on stop times',

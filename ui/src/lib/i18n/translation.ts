@@ -13,6 +13,7 @@ export type Translations = {
 	fareUnavailable: string;
 	journeyDetails: string;
 	refreshItinerary: string;
+	changedJourneyNotUpdated: string;
 	transfers: string;
 	walk: string;
 	bike: string;
@@ -46,6 +47,7 @@ export type Translations = {
 		near: (stop: string) => string;
 	};
 	tripProgress: {
+		nextStop: (stop: string) => string;
 		estimatedNext: (stop: string) => string;
 		estimatedAt: (stop: string) => string;
 		basedOnTimes: string;

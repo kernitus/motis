@@ -7,6 +7,7 @@ const translations: Translations = {
 	fareUnavailable: 'Brak ceny za ten odcinek',
 	journeyDetails: 'Szczegóły podróży',
 	refreshItinerary: 'Odśwież podróż',
+	changedJourneyNotUpdated: 'Podróż ze zmienionym odcinkiem nie jest odświeżana',
 	transfers: 'przesiadki',
 	walk: 'Pieszo',
 	bike: 'Rower',
@@ -42,6 +43,7 @@ const translations: Translations = {
 		near: (stop) => `W pobliżu ${stop}`
 	},
 	tripProgress: {
+		nextStop: (stop) => `Następny przystanek · ${stop}`,
 		estimatedNext: (stop) => `Przewidywany następny przystanek · ${stop}`,
 		estimatedAt: (stop) => `Przewidywana pozycja · ${stop}`,
 		basedOnTimes: 'Na podstawie godzin na przystankach',

@@ -6,13 +6,34 @@ const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 export const vehiclePositionStaleAfter = 3 * minute;
+// Operators report a position about every 20 to 30 seconds. Asking well
+// inside that period shows each report soon after the server has it; asking
+// at the same rate would show some a full period late and skip others. This
+// suits a deployment whose server polls positions about as often as operators
+// report them; a public instance with many clients or slower feeds may need a
+// longer interval.
+export const vehiclePositionRefreshInterval = 10_000;
+
+let setVehicleClock: ((now: number) => void) | undefined;
 
 export const vehicleClock = readable(0, (set) => {
 	const update = () => set(Date.now());
 	update();
+	setVehicleClock = set;
 	const timer = setInterval(update, 15_000);
-	return () => clearInterval(timer);
+	return () => {
+		clearInterval(timer);
+		setVehicleClock = undefined;
+	};
 });
+
+/**
+ * Moves the clock to now when new data arrives, so that a report made since the
+ * last tick is not mistaken for one from the future.
+ */
+export function updateVehicleClock() {
+	setVehicleClock?.(Date.now());
+}
 
 const relativeTime = new Intl.RelativeTimeFormat(language, { style: 'short' });
 const justNow = new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(0, 'second');

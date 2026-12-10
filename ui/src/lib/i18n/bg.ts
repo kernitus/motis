@@ -7,6 +7,7 @@ const translations: Translations = {
 	fareUnavailable: 'Няма налична цена за този участък',
 	journeyDetails: 'Детайли за пътуването',
 	refreshItinerary: 'Обнови пътуването',
+	changedJourneyNotUpdated: 'Пътуване с променен участък не се обновява',
 	transfers: 'прекачвания',
 	walk: 'Пеша',
 	bike: 'Велосипед',
@@ -42,6 +43,7 @@ const translations: Translations = {
 		near: (stop) => `Близо до ${stop}`
 	},
 	tripProgress: {
+		nextStop: (stop) => `Следваща спирка · ${stop}`,
 		estimatedNext: (stop) => `Очаквана следваща спирка · ${stop}`,
 		estimatedAt: (stop) => `Предполагаемо местоположение · ${stop}`,
 		basedOnTimes: 'Според часовете на спирките',
