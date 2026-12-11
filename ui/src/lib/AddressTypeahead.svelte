@@ -116,8 +116,12 @@
 		});
 	};
 
+	// Each suggestion's value starts with the number of choices made so far, so
+	// that choosing the place already in the field again still counts as a
+	// choice, which for instance shows a closed departures board again.
+	let picks = $state(0);
 	const deserialize = (s: string): Location => {
-		const x = JSON.parse(s);
+		const x = JSON.parse(s.slice(s.indexOf('|') + 1));
 		return {
 			match: x,
 			label: getLabel(x)
@@ -174,6 +178,7 @@
 	}}
 	onValueChange={(e: string) => {
 		if (e) {
+			picks++;
 			selected = deserialize(e);
 			inputValue = selected.label!;
 			recordHistoryLocation(selected);
@@ -233,7 +238,7 @@
 				{#each items as item (item.match)}
 					<Combobox.Item
 						class="flex w-full cursor-default select-none rounded-sm py-4 pl-4 pr-2 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50"
-						value={JSON.stringify(item.match)}
+						value={`${picks}|${JSON.stringify(item.match)}`}
 						label={item.label}
 					>
 						<div class="flex items-center grow">

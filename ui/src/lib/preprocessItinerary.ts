@@ -41,6 +41,16 @@ export const joinInterlinedLegs = (legs: Leg[]): Leg[] => {
 			pred.endTime = curr.endTime;
 			pred.scheduledEndTime = curr.scheduledEndTime;
 			pred.realTime ||= curr.realTime;
+			// One vehicle runs both trips, and it reports under the one it runs now.
+			if (
+				curr.vehiclePosition &&
+				!(
+					pred.vehiclePosition &&
+					Date.parse(pred.vehiclePosition.observedAt) >= Date.parse(curr.vehiclePosition.observedAt)
+				)
+			) {
+				pred.vehiclePosition = curr.vehiclePosition;
+			}
 			pred.intermediateStops!.push(...curr.intermediateStops!);
 			pred.legGeometry = {
 				points: polyline.encode(

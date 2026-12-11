@@ -93,6 +93,8 @@
 	import StopsView from '$lib/map/stops/StopsView.svelte';
 	import { formatDate } from '$lib/toDateTime';
 	import { getPageTitle } from '$lib/pageTitle';
+	import { currentMinute } from '$lib/minuteClock';
+	import StaleNote from '$lib/StaleNote.svelte';
 
 	const urlParams = browser ? new URLSearchParams(window.location.search) : undefined;
 
@@ -108,8 +110,11 @@
 					? 'departures'
 					: 'connections')
 	);
+	let departuresMask = $state<ReturnType<typeof DeparturesMask>>();
 	const setActiveTab = (tab: typeof activeTab) => {
 		activeTab = tab;
+		// Entering the departures tab shows the board for the stop in its field.
+		if (tab === 'departures' && !page.state.selectedStop && departuresMask?.reopen()) return;
 		pushState('', { activeTab: tab });
 	};
 	let dataAttributionLink: string | undefined = $state(undefined);
@@ -126,6 +131,8 @@
 	let showRoutes = $state(false);
 	let lastOneToAllQuery: Parameters<typeof oneToAll>[0] | undefined = undefined;
 	let lastPlanQuery: PlanData | undefined = undefined;
+	// Whether the last search used a time the user chose.
+	let lastPlanManual = false;
 	let serverConfig: ServerConfig | undefined = $state();
 	let dataLoaded: boolean = $state(false);
 	$effect(() => {
@@ -322,10 +329,11 @@
 			});
 			from = placeToLocation(legs[0].from);
 			to = placeToLocation(legs[legs.length - 1].to);
-			time = wholeMinute(new Date(arriveBy ? itinerary!.endTime : itinerary!.startTime));
+			manualTime = wholeMinute(new Date(arriveBy ? itinerary!.endTime : itinerary!.startTime));
 
 			// Suppress the initial auto-search.
 			lastPlanQuery = baseQuery;
+			lastPlanManual = true;
 		}
 
 		pushStateWithQueryString(
@@ -354,7 +362,8 @@
 
 			const stopId = urlParams.get('stopId');
 			if (stopId !== null) {
-				const time = urlParams.has('time') ? new Date(urlParams.get('time')!) : new Date();
+				// A time in the URL was chosen; without one the board follows the clock.
+				const time = urlParams.get('time') ? new Date(urlParams.get('time')!) : undefined;
 				onClickStop(
 					'',
 					stopId,
@@ -429,7 +438,18 @@
 	let viaMinimumStay = $state(
 		urlParams?.has('via') ? getUrlArray('viaMinimumStay').map((s) => parseIntOr(s, 0)) : undefined
 	);
-	let time = $state<Date>(wholeMinute(new Date(urlParams?.get('time') || Date.now())));
+	// The time the user chose, or the one in the URL the app was opened with.
+	// Without one, searches follow the clock and the URL carries no time, so
+	// that reopening the app searches from the current time again.
+	let manualTime = $state<Date | undefined>(
+		urlParams?.get('time') ? wholeMinute(new Date(urlParams.get('time')!)) : undefined
+	);
+	// The minute that searches following the clock use.
+	let followedMinute = $state($currentMinute);
+	let time = $derived(manualTime ?? new Date(followedMinute));
+	const setTime = (v: Date) => {
+		manualTime = v;
+	};
 	let timetableView = $state(urlParams?.get('timetableView') != 'false');
 	let searchWindow = $state(
 		urlParams?.get('searchWindow')
@@ -770,8 +790,12 @@
 
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 	const searchDebounceMs = 400;
-	let baseResponse = $state<Promise<PlanResponse>>();
-	let routingResponses = $state<Array<Promise<PlanResponse>>>([]);
+	// Results still loading are promises. Results of a search that follows the
+	// clock are put in once they have arrived, so that the list keeps showing the
+	// previous ones meanwhile instead of its loading state. Raw state keeps them
+	// plain objects, which the history can store when a journey is opened.
+	let baseResponse = $state.raw<PlanResponse | Promise<PlanResponse>>();
+	let routingResponses = $state.raw<Array<PlanResponse | Promise<PlanResponse>>>([]);
 	let stopNameFromResponse = $state<string>('');
 	let refreshingItinerary = $state(false);
 	const openTripId = $derived(activeTab === 'connections' ? page.state.tripId : undefined);
@@ -869,38 +893,149 @@
 		};
 	});
 
+	// The isochrones use this time too and are costly to compute again, so on
+	// their tab the minute keeps still.
+	$effect(() => {
+		const minute = $currentMinute;
+		if (activeTab === 'isochrones') return;
+		followedMinute = minute;
+	});
+
+	// The first page of the journeys last searched for. A page in front of it
+	// means the user has gone back to earlier journeys.
+	let searchedPage = $state.raw<PlanResponse | Promise<PlanResponse>>();
+	const earlierLoaded = $derived(
+		routingResponses.length > 0 && routingResponses[0] !== searchedPage
+	);
+	// The results of a search that followed the clock, which are no reason to
+	// move the map.
+	let keepCamera: unknown = undefined;
+	// How many journeys searches following the clock ask for, once "later" has
+	// added to the list, so that they stay shown. A new search starts afresh.
+	let followedCount: number | undefined = undefined;
+	let searchGeneration = 0;
+	// When journeys last arrived. Once searches following the clock have failed
+	// for two minutes the list says how old its journeys are.
+	const staleResultsAfter = 2 * 60_000;
+	let lastResults: number | undefined = undefined;
+	let resultsStaleSince = $state<number>();
+	// Searches whose error the list shows. Svelte's {#await} keeps that error in
+	// the place where results would go, so results that follow it need a list of
+	// their own.
+	const failedSearches = new WeakSet<Promise<PlanResponse>>();
+	let resultLists = $state(0);
 	const baseSearch = (baseQuery: PlanData) => {
 		const base = plan(baseQuery).then(preprocessItinerary(from, to));
+		const generation = ++searchGeneration;
+		followedCount = undefined;
+		resultsStaleSince = undefined;
+		base.then(
+			() => {
+				if (generation === searchGeneration) lastResults = Date.now();
+			},
+			() => failedSearches.add(base)
+		);
 		const q = baseQuery.query;
 		baseResponse = base;
 		routingResponses = [base];
+		searchedPage = base;
 		pushStateWithQueryString(
-			{
+			definedOnly({
 				...q,
+				time: manualTime ? q.time : undefined,
 				...(q.fromPlace == from.label ? {} : { fromName: from.label }),
 				...(q.toPlace == to.label ? {} : { toName: to.label }),
 				...definedOnly({ fromPos: toPosString(from), toPos: toPosString(to) }),
 				...viaLabels
-			},
+			}),
 			{ activeTab: 'connections' },
 			true
 		);
 	};
 
+	// Only the time has changed, and the URL carries none, so the history entry
+	// stays as it is. The list keeps showing its journeys until the new ones are
+	// there; should the search fail, they stay and the next minute tries again.
+	const searchFollowingClock = async (baseQuery: PlanData) => {
+		const generation = ++searchGeneration;
+		const basis = routingResponses;
+		let count = followedCount;
+		if (basis.length > 1) {
+			// Journeys loaded with "later" are added to the count. The first page
+			// counts by its rows only the first time; after that by the count it was
+			// asked for, as the planner may return more than asked and the count
+			// would otherwise creep up every minute.
+			const [first, ...later] = await Promise.allSettled(basis);
+			const rows = (p: PromiseSettledResult<PlanResponse>) =>
+				p.status === 'fulfilled' ? p.value.itineraries.length : 0;
+			const asked = baseQuery.query.numItineraries ?? defaultQuery.numItineraries;
+			count = (count ?? Math.max(rows(first), asked)) + later.reduce((n, p) => n + rows(p), 0);
+		}
+		const q =
+			count === undefined
+				? baseQuery
+				: { ...baseQuery, query: { ...baseQuery.query, numItineraries: count } };
+		try {
+			const r = await plan(q).then(preprocessItinerary(from, to));
+			const stillShown =
+				generation === searchGeneration &&
+				routingResponses === basis &&
+				activeTab === 'connections' &&
+				!page.state.selectedItinerary;
+			if (!stillShown) return;
+			if (baseResponse instanceof Promise && failedSearches.has(baseResponse)) resultLists++;
+			baseResponse = r;
+			routingResponses = [r];
+			searchedPage = r;
+			keepCamera = r;
+			followedCount = count;
+			lastResults = Date.now();
+			resultsStaleSince = undefined;
+		} catch (e) {
+			console.log(e);
+			if (
+				generation === searchGeneration &&
+				lastResults !== undefined &&
+				Date.now() - lastResults >= staleResultsAfter
+			) {
+				resultsStaleSince = lastResults;
+			}
+		}
+	};
+
 	const sameQuery = (a: { query: unknown } | undefined, b: { query: unknown } | undefined) =>
 		JSON.stringify(a?.query) === JSON.stringify(b?.query);
+	const withoutTime = (q: PlanData | undefined) => ({ query: { ...q?.query, time: undefined } });
 
 	$effect(() => {
-		if (baseQuery && !sameQuery(baseQuery, lastPlanQuery) && activeTab == 'connections') {
-			const q = baseQuery;
-			const timeChanged = lastPlanQuery != undefined && lastPlanQuery.query.time != q.query.time;
-			lastPlanQuery = q;
-			clearTimeout(searchDebounceTimer);
-			if (timeChanged) {
-				searchDebounceTimer = setTimeout(() => baseSearch(q), searchDebounceMs);
-			} else {
-				baseSearch(q);
-			}
+		if (
+			!baseQuery ||
+			activeTab != 'connections' ||
+			// Choosing a time or going back to the clock changes the URL even when
+			// the minute stays the same.
+			(sameQuery(baseQuery, lastPlanQuery) && !!manualTime === lastPlanManual)
+		) {
+			return;
+		}
+		const q = baseQuery;
+		const timeChanged = lastPlanQuery != undefined && lastPlanQuery.query.time != q.query.time;
+		const followingClock =
+			timeChanged &&
+			!manualTime &&
+			!lastPlanManual &&
+			sameQuery(withoutTime(q), withoutTime(lastPlanQuery));
+		// A new minute waits while a journey or trip is open, or while earlier
+		// journeys are shown, and is searched for once neither applies.
+		if (followingClock && (page.state.selectedItinerary || earlierLoaded)) return;
+		lastPlanQuery = q;
+		lastPlanManual = !!manualTime;
+		clearTimeout(searchDebounceTimer);
+		if (followingClock) {
+			void searchFollowingClock(q);
+		} else if (timeChanged) {
+			searchDebounceTimer = setTimeout(() => baseSearch(q), searchDebounceMs);
+		} else {
+			baseSearch(q);
 		}
 	});
 	let isochronesQueryTimeout: ReturnType<typeof setTimeout>;
@@ -942,13 +1077,14 @@
 			untrack(() => {
 				const q = isochronesQuery.query;
 				pushStateWithQueryString(
-					{
+					definedOnly({
 						...q,
+						time: manualTime ? q.time : undefined,
 						...(q.one == one.label ? {} : { oneName: one.label }),
 						...definedOnly({ onePos: toPosString(one) }),
 						maxTravelTime: q.maxTravelTime * 60,
 						isochronesOpacity
-					},
+					}),
 					{ activeTab: 'isochrones' },
 					true
 				);
@@ -966,6 +1102,7 @@
 			});
 			baseResponse = response;
 			routingResponses = [response];
+			searchedPage = response;
 		});
 	}
 
@@ -1084,11 +1221,23 @@
 		}
 	});
 
+	// Following the clock changes the query every minute, which on its own is no
+	// reason to move the map.
+	const hasPlanQuery = $derived(!!baseQuery);
 	$effect(() => {
-		if (!map || activeTab != 'connections' || !baseQuery || page.state.selectedItinerary) {
+		// Every condition is read before returning, so that each change to one
+		// runs this again.
+		const shown = routingResponses;
+		const mapShown = map;
+		const onConnections = activeTab == 'connections';
+		const planned = hasPlanQuery;
+		const journeyOpen = !!page.state.selectedItinerary;
+		const keep = shown[0] === keepCamera;
+		keepCamera = undefined;
+		if (keep || !mapShown || !onConnections || !planned || journeyOpen) {
 			return;
 		}
-		Promise.all(routingResponses).then((responses) => {
+		Promise.all(shown).then((responses) => {
 			if (map && activeTab === 'connections' && !page.state.selectedItinerary) {
 				let it = responses.flatMap((response) => response.itineraries);
 				if (it.length !== 0) {
@@ -1161,7 +1310,9 @@
 						bind:advancedOptionsOpen
 						bind:from
 						bind:to
-						bind:time
+						bind:time={() => time, setTime}
+						followingClock={!manualTime}
+						onFollowClock={() => (manualTime = undefined)}
 						bind:arriveBy
 						bind:useRoutedTransfers
 						bind:maxTransfers
@@ -1210,7 +1361,11 @@
 				<Card
 					class="max-h-[calc(97dvh-2.5rem)] overflow-y-auto overflow-x-hidden bg-background rounded-lg"
 				>
-					<DeparturesMask bind:modes={stopsTransitModes} />
+					<DeparturesMask
+						bind:this={departuresMask}
+						bind:modes={stopsTransitModes}
+						stopName={stopNameFromResponse}
+					/>
 				</Card>
 			</Tabs.Content>
 			<Tabs.Content value="isochrones" class="min-h-0 overflow-hidden">
@@ -1221,7 +1376,13 @@
 						{serverConfig}
 						bind:maxTravelTime
 						geocodingBiasPlace={center}
-						bind:time
+						bind:time={() => time, setTime}
+						followingClock={!manualTime}
+						onFollowClock={() => {
+							// The minute keeps still on this tab, so it is brought up to date.
+							manualTime = undefined;
+							followedMinute = $currentMinute;
+						}}
 						bind:useRoutedTransfers
 						bind:pedestrianProfile
 						bind:requireCarTransport
@@ -1270,15 +1431,18 @@
 					? 'border-0 shadow-none'
 					: ''} overflow-x-hidden bg-background rounded-lg mb-2"
 			>
-				<ItineraryList
-					{baseResponse}
-					{routingResponses}
-					{baseQuery}
-					selectItinerary={(selectedItinerary) => {
-						onSelectItinerary(selectedItinerary);
-					}}
-					updateStartDest={preprocessItinerary(from, to)}
-				/>
+				<StaleNote since={resultsStaleSince} class="px-4" />
+				{#key resultLists}
+					<ItineraryList
+						{baseResponse}
+						bind:routingResponses
+						{baseQuery}
+						selectItinerary={(selectedItinerary) => {
+							onSelectItinerary(selectedItinerary);
+						}}
+						updateStartDest={preprocessItinerary(from, to)}
+					/>
+				{/key}
 			</Card>
 		</Control>
 		{#if showMap && !page.state.selectedItinerary}
@@ -1375,16 +1539,20 @@
 					</Button>
 				</div>
 				<div class="p-2 md:p-4 overflow-y-auto overflow-x-hidden min-h-0 md:max-h-[60vh]">
-					<StopTimes
-						stopId={page.state.selectedStop.stopId}
-						time={page.state.selectedStop.time}
-						bind:stop
-						bind:stopMarker
-						bind:stopNameFromResponse
-						arriveBy={page.state.stopArriveBy}
-						exactRadius={page.state.exactRadius}
-						modes={stopsTransitModes}
-					/>
+					<!-- Each time a stop is chosen the board starts afresh, without any
+					earlier or later pages. -->
+					{#key page.state.selectedStop}
+						<StopTimes
+							stopId={page.state.selectedStop.stopId}
+							time={page.state.selectedStop.time}
+							bind:stop
+							bind:stopMarker
+							bind:stopNameFromResponse
+							arriveBy={page.state.stopArriveBy}
+							exactRadius={page.state.exactRadius}
+							modes={stopsTransitModes}
+						/>
+					{/key}
 				</div>
 			</Card>
 		</Control>

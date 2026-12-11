@@ -30,6 +30,8 @@
 		serverConfig,
 		geocodingBiasPlace,
 		time = $bindable(),
+		followingClock,
+		onFollowClock,
 		useRoutedTransfers = $bindable(),
 		pedestrianProfile = $bindable(),
 		requireBikeTransport = $bindable(),
@@ -72,6 +74,8 @@
 		serverConfig: ServerConfig | undefined;
 		geocodingBiasPlace?: maplibregl.LngLatLike;
 		time: Date;
+		followingClock: boolean;
+		onFollowClock: () => void;
 		useRoutedTransfers: boolean;
 		pedestrianProfile: PedestrianProfile;
 		requireBikeTransport: boolean;
@@ -178,7 +182,7 @@
 		<LocateFixed class="w-5 h-5" />
 	</Button>
 	<div class="flex min-h-0 flex-row gap-2 flex-wrap">
-		<DateInput bind:value={time} />
+		<DateInput bind:value={time} {followingClock} {onFollowClock} />
 		<RadioGroup.Root
 			class="flex"
 			bind:value={() => (arriveBy ? 'arrival' : 'departure'), (v) => (arriveBy = v === 'arrival')}

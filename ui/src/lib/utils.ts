@@ -76,17 +76,24 @@ export const closeItinerary = () => {
 	pushStateWithQueryString({}, {});
 };
 
+// Without a time the board shows departures from now on, and keeps doing so
+// when it is opened again later from the history or the URL.
 export const onClickStop = (
 	name: string,
 	stopId: string,
-	time: Date,
+	time: Date | undefined,
 	arriveBy: boolean = false,
 	replace: boolean = false,
 	// only show the events of this exact stop (no parent / child / equivalent stops)
 	exactRadius: boolean = false
 ) => {
 	pushStateWithQueryString(
-		{ stopArriveBy: arriveBy, stopId, time: time.toISOString(), exactRadius },
+		{
+			stopArriveBy: arriveBy,
+			stopId,
+			...(time ? { time: time.toISOString() } : {}),
+			exactRadius
+		},
 		{
 			stopArriveBy: arriveBy,
 			exactRadius,

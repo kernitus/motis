@@ -58,21 +58,27 @@
 	const standaloneLeg = $derived(
 		page.state.tripId && legs.length === 1 && legs[0].tripId ? legs[0] : undefined
 	);
-	const tripProgress = $derived(
-		standaloneLeg ? getTripProgress(standaloneLeg, $vehicleClock) : undefined
+	// Where each leg's vehicle is, by the leg's own stops: its departure at zero
+	// and its arrival after its intermediate stops. A leg of a journey is usually
+	// only part of its trip, unlike a trip opened on its own.
+	const legProgress = $derived(
+		legs.map((leg) => getTripProgress(leg, $vehicleClock, { partOfTrip: leg !== standaloneLeg }))
 	);
-	const upcomingIndex = $derived(upcomingStopIndex(tripProgress));
-	const lastStopIndex = $derived((standaloneLeg?.intermediateStops?.length ?? 0) + 1);
+	const upcomingIndexes = $derived(legProgress.map(upcomingStopIndex));
+	const lastStopIndex = (leg: Leg) => (leg.intermediateStops?.length ?? 0) + 1;
+	const callId = (legIndex: number, index: number) => `${stopListId}-${legIndex}-call-${index}`;
 	const operatingPeriod = $derived(
-		standaloneLeg && !standaloneLeg.cancelled && !tripProgress
+		standaloneLeg && !standaloneLeg.cancelled && !legProgress[0]
 			? getTripOperatingPeriod(standaloneLeg)
 			: undefined
 	);
 	const lastLeg = $derived(legs.findLast(isRelevantLeg));
+	const lastLegIndex = $derived(lastLeg ? legs.indexOf(lastLeg) : -1);
 	const stopListId = $props.id();
-	const hasVehiclePositions = $derived(
-		legs.some((leg) => leg !== standaloneLeg && leg.vehiclePosition)
-	);
+	// A leg with a trip shows its vehicle in its progress, the others beside
+	// their departure time.
+	const signalAtDeparture = (leg: Leg) => (leg.tripId ? undefined : leg.vehiclePosition);
+	const hasVehiclePositions = $derived(legs.some(signalAtDeparture));
 	const hasFareProducts = $derived(
 		itinerary.fareTransfers?.some(
 			(fare) =>
@@ -107,15 +113,17 @@
 	};
 
 	type ProgressState = 'passed' | 'next' | undefined;
-	const progressState = (index: number): ProgressState =>
-		upcomingIndex === undefined || index > upcomingIndex
+	const progressState = (legIndex: number, index: number): ProgressState => {
+		const upcomingIndex = upcomingIndexes[legIndex];
+		return upcomingIndex === undefined || index > upcomingIndex
 			? undefined
 			: index < upcomingIndex
 				? 'passed'
 				: 'next';
+	};
 
-	function revealCall(index: number) {
-		const row = document.getElementById(`${stopListId}-call-${index}`);
+	function revealCall(id: string) {
+		const row = document.getElementById(id);
 		if (!row) return;
 		const details = row.closest('details');
 		if (details) details.open = true;
@@ -230,22 +238,22 @@
 	{/if}
 {/snippet}
 
-{#snippet revealLocation(label: string, index?: number)}
+{#snippet revealLocation(label: string, legIndex: number, index?: number)}
 	{#if index === undefined}
 		{label}
 	{:else}
 		<button
 			type="button"
 			class="text-left underline decoration-muted-foreground/60 underline-offset-2 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-			aria-controls={`${stopListId}-call-${index}`}
-			onclick={() => revealCall(index)}
+			aria-controls={callId(legIndex, index)}
+			onclick={() => revealCall(callId(legIndex, index))}
 		>
 			{label}
 		</button>
 	{/if}
 {/snippet}
 
-{#snippet progressSummary(progress: TripProgress, timeZone?: string)}
+{#snippet progressSummary(progress: TripProgress, legIndex: number, timeZone?: string)}
 	{@const estimate = progress.kind === 'observed' ? progress.estimate : progress}
 	<div class="mb-2 mt-4 space-y-2 pr-4 text-sm">
 		{#if progress.kind === 'observed'}
@@ -263,12 +271,13 @@
 						{/if}
 					</p>
 					<p class="break-words text-muted-foreground">
-						{@render revealLocation(observationPlace(progress), progress.stopIndex)}
+						{@render revealLocation(observationPlace(progress), legIndex, progress.stopIndex)}
 					</p>
 					{#if !progress.stale && progress.stopIndex === undefined && progress.nextStop}
 						<p class="break-words">
 							{@render revealLocation(
 								t.tripProgress.nextStop(progress.nextStop.name),
+								legIndex,
 								progress.nextStopIndex
 							)}
 						</p>
@@ -287,6 +296,7 @@
 							estimate.atStop
 								? t.tripProgress.estimatedAt(estimate.stop.name)
 								: t.tripProgress.estimatedNext(estimate.stop.name),
+							legIndex,
 							estimate.stopIndex
 						)}
 					</p>
@@ -504,7 +514,8 @@
 		{@const pred = i == 0 ? undefined : legs[i - 1]}
 		{@const next = isLast ? undefined : legs[i + 1]}
 		{@const prevTransitLeg = legs.slice(0, i).findLast((leg) => isTransitLeg(leg) || leg.tripId)}
-		{@const progress = l === standaloneLeg ? tripProgress : undefined}
+		{@const progress = legProgress[i]}
+		{@const rowId = (index: number) => (l.tripId ? callId(i, index) : undefined)}
 		{#if isTransitLeg(l) || l.tripId}
 			<div class="w-full flex justify-between items-center space-x-1">
 				<Route {onClickTrip} {l} />
@@ -525,7 +536,7 @@
 			<div class="pt-4 pb-2 pl-4 sm:pl-6 border-l-4 left-4 relative" style={routeBorderColor(l)}>
 				<div
 					class="relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-					id={l === standaloneLeg ? `${stopListId}-call-0` : undefined}
+					id={rowId(0)}
 				>
 					{@render progressMarker(progress, 0)}
 					{@render stopTimes(
@@ -537,8 +548,8 @@
 						-1,
 						pred?.scheduledEndTime,
 						false,
-						l === standaloneLeg ? undefined : l.vehiclePosition,
-						progressState(0)
+						signalAtDeparture(l),
+						progressState(i, 0)
 					)}
 				</div>
 				<div class="flex items-center">
@@ -568,7 +579,7 @@
 				</div>
 
 				{#if progress}
-					{@render progressSummary(progress, l.from.tz)}
+					{@render progressSummary(progress, i, l.from.tz)}
 				{:else if l === standaloneLeg && operatingPeriod}
 					{#if $vehicleClock < operatingPeriod.start}
 						<p class="mt-4 pr-4 text-sm text-muted-foreground">
@@ -737,13 +748,13 @@
 							</span>
 						</summary>
 						<div class="grid gap-2 items-start content-start pb-2">
-							{#each l.intermediateStops! as s, i (i)}
-								{@const state = progressState(i + 1)}
+							{#each l.intermediateStops! as s, si (si)}
+								{@const state = progressState(i, si + 1)}
 								<div
 									class="relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-									id={l === standaloneLeg ? `${stopListId}-call-${i + 1}` : undefined}
+									id={rowId(si + 1)}
 								>
-									{@render progressMarker(progress, i + 1)}
+									{@render progressMarker(progress, si + 1)}
 									{@render stopTimes(
 										s.arrival!,
 										s.scheduledArrival!,
@@ -763,15 +774,24 @@
 				{/if}
 
 				{#if !isLast && !(isLastPred && !isRelevantLeg(next!))}
-					{@render stopTimes(
-						l.endTime!,
-						l.scheduledEndTime!,
-						isRealtime(l.to.arrivalTimestampReason, l.realTime),
-						l.to,
-						l.mode,
-						1,
-						l.scheduledStartTime
-					)}
+					<div
+						class="relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+						id={rowId(lastStopIndex(l))}
+					>
+						{@render progressMarker(progress, lastStopIndex(l))}
+						{@render stopTimes(
+							l.endTime!,
+							l.scheduledEndTime!,
+							isRealtime(l.to.arrivalTimestampReason, l.realTime),
+							l.to,
+							l.mode,
+							1,
+							l.scheduledStartTime,
+							false,
+							undefined,
+							progressState(i, lastStopIndex(l))
+						)}
+					</div>
 				{/if}
 
 				{#if isLast || (isLastPred && !isRelevantLeg(next!))}
@@ -809,13 +829,13 @@
 	{/each}
 	<div
 		class="relative pl-4 md:pl-6 left-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-		id={standaloneLeg ? `${stopListId}-call-${lastStopIndex}` : undefined}
+		id={lastLeg?.tripId ? callId(lastLegIndex, lastStopIndex(lastLeg)) : undefined}
 	>
 		<div
 			class="absolute left-[-9px] w-[15px] h-[15px] rounded-full"
 			style={routeColor(lastLeg!)}
 		></div>
-		{@render progressMarker(tripProgress, lastStopIndex, true)}
+		{@render progressMarker(legProgress[lastLegIndex], lastStopIndex(lastLeg!), true)}
 		<div class="relative top-[-6px] mb-[-6px]">
 			{@render stopTimes(
 				lastLeg!.endTime,
@@ -827,7 +847,7 @@
 				isTransitLeg(lastLeg!) ? lastLeg!.scheduledStartTime : lastLeg!.startTime,
 				false,
 				undefined,
-				progressState(lastStopIndex)
+				progressState(lastLegIndex, lastStopIndex(lastLeg!))
 			)}
 		</div>
 	</div>

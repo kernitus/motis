@@ -10,7 +10,8 @@ declare global {
 		// interface PageData {}
 		interface PageState {
 			selectedItinerary?: Itinerary;
-			selectedStop?: { name: string; stopId: string; time: Date };
+			// Without a time the departures board follows the clock.
+			selectedStop?: { name: string; stopId: string; time?: Date };
 			stopArriveBy?: boolean;
 			exactRadius?: boolean;
 			tripId?: string;

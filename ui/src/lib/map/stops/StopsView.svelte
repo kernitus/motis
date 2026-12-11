@@ -111,14 +111,7 @@
 		if (!props?.stopId) {
 			return;
 		}
-		onClickStop(
-			props.name,
-			props.stopId,
-			new Date(Date.now()),
-			false,
-			false,
-			props.exactRadius === true
-		);
+		onClickStop(props.name, props.stopId, undefined, false, false, props.exactRadius === true);
 	};
 
 	// UPDATE

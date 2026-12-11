@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Leg, Place } from '@motis-project/motis-client';
 import { getTripProgress, upcomingStopIndex } from './tripProgress';
+import { joinInterlinedLegs } from './preprocessItinerary';
 
 const time = (hhmm: string) => `2026-12-${hhmm.startsWith('23:') ? '09' : '10'}T${hhmm}:00Z`;
 
@@ -479,5 +480,81 @@ describe('trip progress', () => {
 			stopIndex: 1,
 			atStop: false
 		});
+	});
+});
+
+describe('progress on a leg of a journey', () => {
+	const partAt = (hhmm: string, leg: Leg) =>
+		getTripProgress(leg, Date.parse(time(hhmm)), { partOfTrip: true });
+	const report = (lat: number, observedAt: string): Leg => ({
+		...rail,
+		vehiclePosition: { lat, lon: -6.25, observedAt: time(observedAt) }
+	});
+
+	it('does not put a late vehicle still short of the boarding stop on the leg', () => {
+		// About 200 m before the first stop, after the timetabled departure.
+		const short = report(53.3482, '23:57');
+		expect(at('23:58', short)).toMatchObject({ nextStop: square, nextStopIndex: 1 });
+		const progress = partAt('23:58', short);
+		expect(progress).toMatchObject({ kind: 'observed', stop: undefined, nextStop: undefined });
+		expect(progress).toMatchObject({ estimate: undefined });
+		expect(upcomingStopIndex(progress)).toBeUndefined();
+	});
+
+	it('does not put a vehicle beyond the alighting stop back on the leg', () => {
+		const beyond = report(53.372, '00:09');
+		expect(at('00:09', beyond)).toMatchObject({ nextStop: terminal, nextStopIndex: 3 });
+		expect(upcomingStopIndex(partAt('00:09', beyond))).toBeUndefined();
+	});
+
+	it('does not estimate a place on the leg for a fresh report off it', () => {
+		const away = report(53.8, '00:03');
+		expect(upcomingStopIndex(at('00:04', away))).toBe(2);
+		expect(partAt('00:04', away)).toMatchObject({ kind: 'observed', estimate: undefined });
+		expect(upcomingStopIndex(partAt('00:04', away))).toBeUndefined();
+	});
+
+	it('places reports on the leg and stale ones by the stop times as for a whole trip', () => {
+		for (const [hhmm, leg] of [
+			['00:04', report(53.3575, '00:03')],
+			['00:04', report(square.lat, '00:03')],
+			['00:04', report(square.lat, '00:00')],
+			['00:04', rail]
+		] as const) {
+			expect(partAt(hhmm, leg)).toEqual(at(hhmm, leg));
+		}
+	});
+
+	it('keeps the stop indexes and the newest report across interlined trips', () => {
+		const first = (vehiclePosition?: Leg['vehiclePosition']): Leg => ({
+			...rail,
+			to: { ...square },
+			endTime: time('00:01'),
+			scheduledEndTime: time('00:01'),
+			intermediateStops: [],
+			vehiclePosition
+		});
+		const second = (vehiclePosition?: Leg['vehiclePosition']): Leg => ({
+			...rail,
+			tripId: 'trip_continued',
+			from: { ...square },
+			startTime: time('00:03'),
+			scheduledStartTime: time('00:03'),
+			intermediateStops: [library],
+			interlineWithPreviousLeg: true,
+			vehiclePosition
+		});
+		const atLibrary = { lat: library.lat, lon: -6.25, observedAt: time('00:06') };
+		const atSquare = { lat: square.lat, lon: -6.25, observedAt: time('00:02') };
+
+		const [joined] = joinInterlinedLegs([first(atSquare), second(atLibrary)]);
+		expect(joined.intermediateStops?.map((s) => s.name)).toEqual(['Square', 'Library']);
+		expect(joined.vehiclePosition).toEqual(atLibrary);
+		expect(partAt('00:07', joined)).toMatchObject({ stop: library, stopIndex: 2 });
+
+		const [older] = joinInterlinedLegs([first(atLibrary), second(atSquare)]);
+		expect(older.vehiclePosition).toEqual(atLibrary);
+		const [none] = joinInterlinedLegs([first(atSquare), second()]);
+		expect(none.vehiclePosition).toEqual(atSquare);
 	});
 });

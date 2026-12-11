@@ -3,13 +3,16 @@ export class PagedEntries<Page, Entry> {
 	private generation = 0;
 	private entries: (page: Page) => Entry[];
 
-	constructor(pages: () => Array<Promise<Page>>, entries: (page: Page) => Entry[]) {
+	// A page is either still being loaded or, once a refresh has replaced it in
+	// place, already there.
+	constructor(pages: () => Array<Page | Promise<Page>>, entries: (page: Page) => Entry[]) {
 		this.entries = entries;
 		$effect(() => {
 			const current = [...pages()];
 			const generation = ++this.generation;
-			this.resolved = current.map(() => undefined);
-			current.forEach((p, i) =>
+			this.resolved = current.map((p) => (p instanceof Promise ? undefined : p));
+			current.forEach((p, i) => {
+				if (!(p instanceof Promise)) return;
 				p.then(
 					(r) => {
 						if (generation === this.generation) {
@@ -17,8 +20,8 @@ export class PagedEntries<Page, Entry> {
 						}
 					},
 					() => {}
-				)
-			);
+				);
+			});
 		});
 	}
 

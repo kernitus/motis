@@ -24,14 +24,17 @@
 	import type { RequestResult } from '@hey-api/client-fetch';
 
 	let {
-		routingResponses,
+		routingResponses = $bindable(),
 		baseResponse,
 		baseQuery,
 		selectItinerary,
 		updateStartDest
 	}: {
-		routingResponses: Array<Promise<PlanResponse>>;
-		baseResponse: Promise<PlanResponse> | undefined;
+		// A page that has already arrived is shown at once, without a loading state.
+		// The pages are replaced rather than changed in place, as they are not
+		// deeply reactive.
+		routingResponses: Array<PlanResponse | Promise<PlanResponse>>;
+		baseResponse: PlanResponse | Promise<PlanResponse> | undefined;
 		baseQuery: PlanData | undefined;
 		selectItinerary: (it: Itinerary) => void;
 		updateStartDest: (r: Awaited<RequestResult<PlanResponse, ApiError, false>>) => PlanResponse;
@@ -99,15 +102,14 @@
 								<div class="border-t w-full h-0"></div>
 								<button
 									onclick={() => {
-										routingResponses.splice(
-											0,
-											0,
+										routingResponses = [
 											throwOnError(
 												plan({
 													query: { ...baseQuery.query, pageCursor: r.previousPageCursor }
 												})
-											).then(updateStartDest)
-										);
+											).then(updateStartDest),
+											...routingResponses
+										];
 									}}
 									class="px-2 py-1 bg-blue-600 hover:!bg-blue-700 text-white font-bold text-sm border rounded-lg text-nowrap"
 								>
@@ -193,13 +195,14 @@
 								<div class="border-t w-full h-0"></div>
 								<button
 									onclick={() => {
-										routingResponses.push(
+										routingResponses = [
+											...routingResponses,
 											throwOnError(
 												plan({
 													query: { ...baseQuery.query, pageCursor: r.nextPageCursor }
 												})
 											).then(updateStartDest)
-										);
+										];
 									}}
 									class="px-2 py-1 bg-blue-600 hover:!bg-blue-700 text-white text-sm font-bold border rounded-lg text-nowrap"
 								>

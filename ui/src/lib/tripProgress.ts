@@ -163,7 +163,9 @@ function estimateProgress(calls: Call[], now: number): EstimatedProgress | undef
 }
 
 // Distance from the report to the straight line between two stops, in a local
-// flat projection that is accurate enough at the scale of a few kilometres.
+// flat projection that is accurate enough at the scale of a few kilometres, and
+// where along that line the report lies: below 0 before the first stop, above 1
+// beyond the second.
 function segmentDistance(position: VehiclePosition, a: Place, b: Place) {
 	const radians = Math.PI / 180;
 	const lonScale = Math.cos(position.lat * radians) * radians * earthRadiusMetres;
@@ -175,17 +177,20 @@ function segmentDistance(position: VehiclePosition, a: Place, b: Place) {
 	const [bx, by] = project(b);
 	const [dx, dy] = [bx - ax, by - ay];
 	const lengthSquared = dx * dx + dy * dy;
-	const along =
-		lengthSquared === 0 ? 0 : Math.min(1, Math.max(0, -(ax * dx + ay * dy) / lengthSquared));
-	return Math.hypot(ax + along * dx, ay + along * dy);
+	const along = lengthSquared === 0 ? 0 : -(ax * dx + ay * dy) / lengthSquared;
+	const clamped = Math.min(1, Math.max(0, along));
+	return { distance: Math.hypot(ax + clamped * dx, ay + clamped * dy), along };
 }
 
-// The stretch between two consecutive stops that the report lies on.
-function findStretch(calls: Call[], located: Call[], position: VehiclePosition) {
+// The stretch between two consecutive stops that the report lies on. When the
+// calls are only part of the trip, the vehicle can also be on the way to the
+// first of them or beyond the last, so a report off either end is on no stretch.
+function findStretch(calls: Call[], located: Call[], position: VehiclePosition, part: boolean) {
 	const candidates = located.slice(1).flatMap((next, order) => {
 		const from = located[order];
-		const distance = segmentDistance(position, from.stop, next.stop);
-		return distance <= onRouteMetres ? [{ from, next, order, distance }] : [];
+		const { distance, along } = segmentDistance(position, from.stop, next.stop);
+		const offEnd = (order === 0 && along < 0) || (order === located.length - 2 && along > 1);
+		return distance <= onRouteMetres && !(part && offEnd) ? [{ from, next, order, distance }] : [];
 	});
 	if (!candidates.length) return undefined;
 	const ambiguous = closestAndRivals(candidates);
@@ -196,8 +201,17 @@ function findStretch(calls: Call[], located: Call[], position: VehiclePosition) 
 	return ambiguous.find(({ next }) => next.index === expected?.stopIndex);
 }
 
-/** Stop indexes include the departure at zero and the arrival after the intermediate stops. */
-export function getTripProgress(leg: Leg, now: number): TripProgress | undefined {
+/**
+ * Stop indexes include the departure at zero and the arrival after the intermediate stops.
+ * A leg of a journey is usually only part of its trip: then a fresh report that lies on
+ * none of the leg's stops or stretches is taken to be outside the leg, and the stop
+ * times are not used to place the vehicle on it.
+ */
+export function getTripProgress(
+	leg: Leg,
+	now: number,
+	{ partOfTrip = false }: { partOfTrip?: boolean } = {}
+): TripProgress | undefined {
 	if (!leg.tripId || leg.cancelled || !Number.isFinite(now)) return undefined;
 	const calls = tripCalls(leg);
 	if (leg.vehiclePosition && isValidObservation(leg.vehiclePosition, now)) {
@@ -208,7 +222,8 @@ export function getTripProgress(leg: Leg, now: number): TripProgress | undefined
 		// Before a call's departure the vehicle has not left it, wherever it waits.
 		const waitingAt = (call: Call) => call.departure !== undefined && observedAt < call.departure;
 		const notStarted = waitingAt(calls[0]);
-		const stretch = stale || notStarted ? undefined : findStretch(calls, located, position);
+		const stretch =
+			stale || notStarted ? undefined : findStretch(calls, located, position, partOfTrip);
 		const closeBy = findNearbyCall(located, position);
 		// With city stop spacing nearly every point is near some stop, so a report
 		// clearly past the stop just left counts as heading for the next one.
@@ -227,7 +242,9 @@ export function getTripProgress(leg: Leg, now: number): TripProgress | undefined
 			nextStop: stretch?.next.stop,
 			nextStopIndex: stretch?.next.index,
 			estimate:
-				stale || (!nearby && !stretch && !notStarted) ? estimateProgress(calls, now) : undefined
+				stale || (!nearby && !stretch && !notStarted && !partOfTrip)
+					? estimateProgress(calls, now)
+					: undefined
 		};
 	}
 	return estimateProgress(calls, now);

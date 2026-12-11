@@ -14,6 +14,12 @@ export type Translations = {
 	journeyDetails: string;
 	refreshItinerary: string;
 	changedJourneyNotUpdated: string;
+	// Read out before a timetable time that a live time has replaced.
+	scheduledTime: string;
+	// Returns a time field to following the clock.
+	useCurrentTime: string;
+	// Beside results whose refreshing has failed for a while.
+	notUpdatedSince: (time: string) => string;
 	transfers: string;
 	walk: string;
 	bike: string;

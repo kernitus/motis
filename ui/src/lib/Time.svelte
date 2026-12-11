@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { VehiclePosition as Observation } from '@motis-project/motis-client';
-	import { language } from '$lib/i18n/translation';
+	import { language, t as translation } from '$lib/i18n/translation';
 	import VehiclePosition from './VehiclePosition.svelte';
 	import { formatOffsetWithUnit, formatTime } from './toDateTime';
 	import { formatOffset, minuteOffset, offsetTextClass } from './timeOffset';
@@ -50,23 +50,33 @@
 <div class={cn('text-nowrap flex flex-col', className)} title={timeZoneOffset}>
 	{#if variant == 'schedule'}
 		<div class={vehiclePosition ? 'inline-flex items-center gap-0.5' : undefined}>
-			{formatTime(scheduled, timeZone)}
+			<!-- Beside a live time shown with its offset, the timetable time is struck
+			through. -->
+			{#if offsetMinutes}
+				<s
+					><span class="sr-only">{`${translation.scheduledTime} `}</span>{formatTime(
+						scheduled,
+						timeZone
+					)}</s
+				>
+			{:else}
+				{formatTime(scheduled, timeZone)}
+			{/if}
 			{#if vehiclePosition}
 				<VehiclePosition position={vehiclePosition} {timeZone} />
 			{/if}
 		</div>
 		<div class="text-xs font-normal">{isSameAsBrowserTimezone() ? '' : timeZoneOffset}</div>
 	{:else if variant !== 'realtime' || isRealtime}
-		<span class={offsetTextClass(offsetMinutes)}>
-			{formatTime(displayTime, timeZone)}
-			{#if offsetMinutes}
-				{@const description = formatOffsetWithUnit(offsetMinutes)}
-				<span class="text-xs tabular-nums" title={description} aria-hidden="true">
-					{formatOffset(offsetMinutes)}
-				</span>
-				<span class="sr-only">{description}</span>
-			{/if}
-		</span>
+		<!-- The offset is a superscript right against the time, to save width. -->
+		<span class={offsetTextClass(offsetMinutes)}
+			>{formatTime(displayTime, timeZone)}{#if offsetMinutes}{@const description =
+					formatOffsetWithUnit(offsetMinutes)}<sup
+					class="tabular-nums"
+					title={description}
+					aria-hidden="true">{formatOffset(offsetMinutes)}</sup
+				><span class="sr-only">{` ${description}`}</span>{/if}</span
+		>
 		{#if variant === 'realtime-show-always' && !isSameAsBrowserTimezone()}
 			<div class="text-xs font-normal">
 				{isSameAsBrowserTimezone() ? '' : timeZoneOffset}
