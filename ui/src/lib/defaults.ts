@@ -8,6 +8,7 @@ export const defaultQuery = {
 	viaMinimumStay: undefined,
 	arriveBy: false,
 	timetableView: true,
+	language: undefined,
 	withFares: false,
 	numLegAlternatives: 0,
 	searchWindow: 900,

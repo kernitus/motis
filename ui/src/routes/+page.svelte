@@ -631,6 +631,9 @@
 						fastestDirectFactor: 10,
 						pedestrianProfile,
 						joinInterlinedLegs: false,
+						// As the trip and refresh requests do, so that names and notices keep
+						// one language when an open journey refreshes.
+						language: [language],
 						transitModes: queryTransitModes,
 						allowedAgencies,
 						preTransitModes: prePostModesToModes(preTransitModes),
