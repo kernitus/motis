@@ -13,8 +13,7 @@
 		value: Date;
 		class?: string;
 		// With onFollowClock, a time the user chose can be dropped to go back to
-		// the current time. Its button keeps its place while hidden, so that
-		// showing it moves nothing.
+		// the current time.
 		followingClock?: boolean;
 		onFollowClock?: () => void;
 	} = $props();
@@ -53,18 +52,25 @@
 {/snippet}
 
 {#if onFollowClock}
-	<div class="flex items-center gap-1">
+	<!-- Hidden, the button takes no room, so that the controls beside the field
+	stay on its row on a phone. Shown on a narrow screen, it covers the trailing
+	edge of the field, where the field's own picker icon is; a touch screen opens
+	the picker wherever the field is tapped. On a wider screen it follows the
+	field. Either way the field itself does not move. -->
+	<div class="relative flex items-center gap-1">
 		{@render input()}
-		<Button
-			variant="ghost"
-			size="icon"
-			class={followingClock ? 'invisible' : undefined}
-			title={t.useCurrentTime}
-			aria-label={t.useCurrentTime}
-			onclick={onFollowClock}
-		>
-			<TimerReset class="w-5 h-5" />
-		</Button>
+		{#if !followingClock}
+			<Button
+				variant="ghost"
+				size="icon"
+				class="absolute inset-y-px right-px h-auto w-8 rounded-l-none bg-background md:static md:h-9 md:w-9 md:rounded-md md:bg-transparent"
+				title={t.useCurrentTime}
+				aria-label={t.useCurrentTime}
+				onclick={onFollowClock}
+			>
+				<TimerReset class="w-5 h-5" />
+			</Button>
+		{/if}
 	</div>
 {:else}
 	{@render input()}

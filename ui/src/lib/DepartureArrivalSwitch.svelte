@@ -18,7 +18,7 @@
 >
 	<Label
 		for="{id}-departure"
-		class="flex items-center rounded-md border-2 border-muted bg-popover p-1 px-2 hover:bg-accent hover:text-accent-foreground [&:has([data-state=checked])]:border-blue-600 hover:cursor-pointer"
+		class="flex items-center rounded-md border-2 border-muted bg-popover p-1 sm:px-2 hover:bg-accent hover:text-accent-foreground [&:has([data-state=checked])]:border-blue-600 hover:cursor-pointer"
 	>
 		<RadioGroup.Item
 			value="departure"
@@ -30,7 +30,7 @@
 	</Label>
 	<Label
 		for="{id}-arrival"
-		class="flex items-center rounded-md border-2 border-muted bg-popover p-1 px-2 hover:bg-accent hover:text-accent-foreground [&:has([data-state=checked])]:border-blue-600 hover:cursor-pointer"
+		class="flex items-center rounded-md border-2 border-muted bg-popover p-1 sm:px-2 hover:bg-accent hover:text-accent-foreground [&:has([data-state=checked])]:border-blue-600 hover:cursor-pointer"
 	>
 		<RadioGroup.Item value="arrival" id="{id}-arrival" class="sr-only" aria-label={t.arrival} />
 		<span>{t.arrival}</span>
