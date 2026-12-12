@@ -19,6 +19,7 @@ struct geocode {
   adr::formatter const& f_;
   adr::cache& cache_;
   adr_ext const* ae_;
+  stop_code_index const* stop_codes_;
 };
 
 }  // namespace motis::ep

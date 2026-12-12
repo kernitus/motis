@@ -56,6 +56,7 @@ struct tiles_data;
 struct rt;
 struct vehicle_position_index;
 struct tag_lookup;
+struct stop_code_index;
 struct config;
 struct railviz_static_index;
 struct railviz_rt_index;

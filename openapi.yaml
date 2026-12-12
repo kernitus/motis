@@ -2365,6 +2365,20 @@ paths:
       tags:
         - geocode
       summary: Autocompletion & geocoding that resolves user input addresses including coordinates
+      description: |
+        A query that is a stop code also returns the individual stops carrying that
+        code (GTFS `stop_code`), ahead of the other results.
+        A query is a stop code if it is a single token of at most 16 letters, digits,
+        `.`, `_` or `-` containing at least one digit, or `stop` followed by such a token,
+        which may then consist of letters only (for example `7591` or `stop A`).
+        Codes are compared ignoring ASCII case and, for codes of digits only,
+        leading zeros; exact matches come first.
+        These stops are ordered by distance to `place` if given, otherwise by name,
+        honour the `type`, `mode`, `min` and `max` filters, and count towards `numResults`.
+        A stop is left out if its parent station also carries the code.
+        Such a stop is returned with `exactStop` set. Stops with the same code and
+        name that the name search groups into one stop (for example both platforms
+        of a tram stop) are returned once, as that grouped stop without `exactStop`.
       operationId: geocode
       parameters:
         - name: text
@@ -3028,6 +3042,7 @@ paths:
             If set to `true`, only stations that are phyiscally in the radius are considered.
             If set to `false`, additionally to the stations in the radius, equivalences with a similar name and children are considered.
             Use `exactRadius=true` with `radius=0` if you really only want to get events for the given `stopId` (platform or bay) and nothing from stops considered equivalent.
+            For a station, this includes its own platforms.
         - name: fetchStops
           in: query
           schema:
@@ -3700,6 +3715,165 @@ paths:
                   zoomFiltered:
                     type: boolean
                     description: Always false for this endpoint.
+
+  /api/experimental/map/route-search:
+    get:
+      tags:
+        - map
+      operationId: routeSearch
+      summary: |
+        Search transit routes (lines) by name.
+        The text is matched case- and accent-insensitively against the short name,
+        the long name and the agency name. Exact matches rank above prefix matches,
+        which rank above substring matches, and short name matches above long name
+        matches, which rank above agency name matches.
+        A text of several words also finds a route if each word matches one of
+        these names, for example `luas green`; a route matched this way is scored
+        by the mean of its word scores. The words "line" and "route" (also
+        "ligne", "lijn" and "linie", and their plurals) are ignored when they
+        match none of the names.
+      parameters:
+        - name: text
+          in: query
+          required: true
+          description: the (potentially partially typed) route name to search for
+          schema:
+            type: string
+        - name: place
+          in: query
+          required: false
+          description: |
+            Optional. Used for biasing results towards the coordinate.
+
+            Format: latitude,longitude in degrees
+          schema:
+            type: string
+        - name: placeBias
+          in: query
+          required: false
+          description: |
+            Optional. Used for biasing results towards the coordinate. Higher number = higher bias.
+          schema:
+            type: number
+            default: 1
+        - name: numResults
+          in: query
+          required: false
+          description: |
+            Optional. Number of transit routes to return.
+            If omitted, 10 are returned by default.
+            Must be <= server config variable `route_search_max_results`.
+          schema:
+            type: integer
+            minimum: 1
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+      responses:
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '200':
+          description: transit routes matching the search text, best match first
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - routes
+                properties:
+                  routes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RouteMatch'
+
+  /api/experimental/route-timetable:
+    get:
+      tags:
+        - timetable
+      operationId: routeTimetable
+      summary: |
+        Scheduled timetable of one transit route (line) for one service day:
+        every run of the route in each direction with its stops and times.
+      description: |
+        Runs are the route's trips that operate on the service day `date`,
+        short workings included, as in the static timetable (no real-time data).
+        Each run belongs to the service day of its vehicle block: a trip joined
+        to others by GTFS `block_id` belongs to the service day of the block's
+        first trip, any other trip to the service day of its own GTFS calendar.
+        A run that continues past midnight is part of the day on which it started.
+
+        Directions group the trips of the route by GTFS `direction_id`.
+        Trips without a `direction_id` are grouped by their first and last stop,
+        taking the parent station where a stop has one.
+        The directions are the same for every day of the timetable; a direction
+        without service on `date` has no runs.
+
+        Runs share their stop lists through `patterns` to keep the response small.
+      parameters:
+        - name: routeId
+          in: query
+          required: true
+          description: |
+            Feed-prefixed route ID, as `routeId` in itinerary legs and departures
+            or in the results of `/api/experimental/map/route-search`.
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: false
+          description: |
+            Service day in the format `YYYY-MM-DD`.
+            Defaults to today in the route's time zone.
+          schema:
+            type: string
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+      responses:
+        '400':
+          description: Bad Request, for example a malformed date
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '200':
+          description: the route's runs on the service day
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteTimetable'
 
   /api/v1/rentals:
     get:
@@ -4378,6 +4552,30 @@ components:
         importance:
           description: importance of a stop, normalized from [0, 1]
           type: number
+        stopCode:
+          description: |
+            Short identifier of the stop intended for passengers (GTFS `stop_code`),
+            for example the number printed at the stop.
+            For a stop that groups several timetable stops of the same name,
+            only set if all of them carry the same code.
+          type: string
+        stopCodes:
+          description: |
+            Every distinct stop code (GTFS `stop_code`) of the timetable stops this
+            stop groups, for example the stops on both sides of a street.
+            Ordered by numeric value if all codes are digits, otherwise alphabetically.
+            Set for stops with at least one code.
+          type: array
+          items:
+            type: string
+        exactStop:
+          description: |
+            True if this match is one individual stop found by its code
+            (see `stopCode`): boards for it should not include neighbouring
+            stops, for example request departures with `exactRadius=true` and
+            `radius=0`.
+            Unset for other matches.
+          type: boolean
 
     ElevationCosts:
       description: |
@@ -6581,6 +6779,166 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RouteSegment'
+
+    RouteMatch:
+      type: object
+      description: |
+        A transit route (line) matching a name search.
+      required:
+        - mode
+        - routeId
+        - transitRoute
+        - routeIndexes
+        - score
+      properties:
+        mode:
+          $ref: '#/components/schemas/Mode'
+          description: Transport mode for this transit route
+        routeId:
+          type: string
+          description: |
+            Feed-prefixed route ID, as `routeId` in itinerary legs and departures.
+            Pass it as `routeId` to `/api/experimental/route-timetable`.
+        transitRoute:
+          $ref: '#/components/schemas/TransitRouteInfo'
+        agencyName:
+          type: string
+          description: Name of the agency operating this transit route
+        routeIndexes:
+          type: array
+          items:
+            type: integer
+          description: |
+            Internal route indexes this transit route is operated on, one per
+            stop sequence variant. Pass any of them as `routeIdx` to
+            `/api/experimental/map/route-details` to get stops and shapes.
+        score:
+          type: number
+          description: |
+            Match score. Higher is better, results are sorted descending.
+            Only meaningful relative to the other results of the same query.
+
+    RouteStopTime:
+      type: object
+      properties:
+        arrival:
+          type: string
+          format: date-time
+          description: |
+            Scheduled arrival. Unset at the first stop and where it equals the departure.
+        departure:
+          type: string
+          format: date-time
+          description: Scheduled departure. Unset at the last stop.
+
+    RouteRun:
+      type: object
+      required:
+        - tripId
+        - pattern
+        - stopTimes
+      properties:
+        tripId:
+          type: string
+          description: Trip ID as taken by `/api/v6/trip`
+        headsign:
+          type: string
+        pattern:
+          type: integer
+          description: Index into `RouteTimetable.patterns`
+        stopTimes:
+          type: array
+          description: Scheduled times, one entry per stop of the pattern
+          items:
+            $ref: '#/components/schemas/RouteStopTime'
+
+    RouteDirection:
+      type: object
+      required:
+        - from
+        - to
+        - runs
+      properties:
+        directionId:
+          type: integer
+          description: GTFS `direction_id` (0 or 1), unset for trips without one
+        headsign:
+          type: string
+          description: Most common headsign of the direction's trips
+        from:
+          type: string
+          description: Name of the most common first stop of the direction's trips
+        to:
+          type: string
+          description: Name of the most common last stop of the direction's trips
+        runs:
+          type: array
+          description: Runs on the service day, ordered by departure from their first stop
+          items:
+            $ref: '#/components/schemas/RouteRun'
+
+    RoutePattern:
+      type: object
+      required:
+        - stops
+      properties:
+        stops:
+          type: array
+          description: |
+            The stops in order, with `pickupType` and `dropoffType` from the timetable.
+          items:
+            $ref: '#/components/schemas/Place'
+
+    RouteTimetable:
+      type: object
+      description: Scheduled runs of one transit route on one service day.
+      required:
+        - routeId
+        - mode
+        - shortName
+        - longName
+        - date
+        - directions
+        - patterns
+      properties:
+        routeId:
+          type: string
+          description: Feed-prefixed route ID
+        mode:
+          $ref: '#/components/schemas/Mode'
+        routeType:
+          type: integer
+          description: GTFS `route_type`
+        shortName:
+          type: string
+        longName:
+          type: string
+        color:
+          type: string
+        textColor:
+          type: string
+        agencyId:
+          type: string
+          description: Feed-prefixed agency ID, as taken by `allowedAgencies`
+        agencyName:
+          type: string
+        date:
+          type: string
+          description: The service day, `YYYY-MM-DD`
+        tz:
+          type: string
+          description: Time zone of the route's agency (e.g. "Europe/Dublin")
+        directions:
+          type: array
+          description: |
+            Ordered by `directionId`; groups without one follow, ordered by `from` and `to`.
+          items:
+            $ref: '#/components/schemas/RouteDirection'
+        patterns:
+          type: array
+          description: Stop lists referenced by `RouteRun.pattern`
+          items:
+            $ref: '#/components/schemas/RoutePattern'
 
     HealthResponse:
       type: object

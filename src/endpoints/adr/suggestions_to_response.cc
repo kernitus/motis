@@ -1,5 +1,13 @@
 #include "motis/endpoints/adr/suggestions_to_response.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
 #include "utl/for_each_bit_set.h"
 #include "utl/helpers/algorithm.h"
 #include "utl/overloaded.h"
@@ -11,6 +19,7 @@
 #include "nigiri/timetable.h"
 
 #include "motis/journey_to_response.h"
+#include "motis/stop_code_index.h"
 #include "motis/tag_lookup.h"
 #include "motis/timetable/clasz_to_mode.h"
 
@@ -18,6 +27,56 @@ namespace a = adr;
 namespace n = nigiri;
 
 namespace motis {
+
+namespace {
+
+struct place_stop_codes {
+  std::optional<std::string> common_;
+  std::optional<std::vector<std::string>> all_;
+};
+
+bool all_digits(std::string_view const s) {
+  return std::ranges::all_of(s,
+                             [](char const c) { return c >= '0' && c <= '9'; });
+}
+
+// A place groups stops of the same name, often the stops on both sides of a
+// street with different codes. `common_` is set only if all of them share one
+// code; `all_` lists the distinct codes, by numeric value if all are digits.
+place_stop_codes get_place_stop_codes(n::timetable const& tt,
+                                      a::typeahead const& t,
+                                      a::place_idx_t const p) {
+  auto codes = std::vector<std::string_view>{};
+  for (auto const l : t.place_osm_ids_[p]) {
+    codes.push_back(get_stop_code(
+        tt, n::location_idx_t{static_cast<n::location_idx_t::value_t>(l)}));
+  }
+  auto const common = std::ranges::all_of(
+      codes, [&](std::string_view const c) { return c == codes.front(); });
+  std::erase(codes, std::string_view{});
+  if (codes.empty()) {
+    return {};
+  }
+
+  if (std::ranges::all_of(codes, all_digits)) {
+    auto const numeric = [](std::string_view const c) {
+      auto const digits =
+          c.substr(std::min(c.find_first_not_of('0'), c.size()));
+      return std::tuple{digits.size(), digits, c};
+    };
+    std::ranges::sort(codes, {}, numeric);
+  } else {
+    std::ranges::sort(codes);
+  }
+  codes.erase(std::unique(begin(codes), end(codes)), end(codes));
+
+  return {.common_ =
+              common ? std::optional{std::string{codes.front()}} : std::nullopt,
+          .all_ = utl::to_vec(
+              codes, [](std::string_view const c) { return std::string{c}; })};
+}
+
+}  // namespace
 
 long get_area_lang_idx(a::typeahead const& t,
                        a::language_list_t const& languages,
@@ -55,6 +114,7 @@ api::geocode_response suggestions_to_response(
     auto level = std::optional<double>{};
     auto category = std::optional<std::string>{};
     auto stop_pos = std::optional<geo::latlng>{};
+    auto stop_codes = place_stop_codes{};
     utl::visit(
         s.location_,
         [&](a::place_idx_t const p) {
@@ -69,6 +129,7 @@ api::geocode_response suggestions_to_response(
               stop_pos = tt->locations_.coordinates_[l];
               level = get_level(w, pl, matches, l);
               id = tags->id(*tt, l);
+              stop_codes = get_place_stop_codes(*tt, t, p);
             } else {
               id = fmt::format("stop/{}", p);
             }
@@ -166,7 +227,9 @@ api::geocode_response suggestions_to_response(
         .areas_ = std::move(api_areas),
         .score_ = s.score_,
         .modes_ = std::move(modes),
-        .importance_ = importance};
+        .importance_ = importance,
+        .stopCode_ = std::move(stop_codes.common_),
+        .stopCodes_ = std::move(stop_codes.all_)};
   });
 }
 

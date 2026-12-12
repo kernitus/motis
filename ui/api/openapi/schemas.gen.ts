@@ -447,6 +447,34 @@ https://wiki.openstreetmap.org/wiki/OpenStreetMap_Carto/Symbols
         importance: {
             description: 'importance of a stop, normalized from [0, 1]',
             type: 'number'
+        },
+        stopCode: {
+            description: `Short identifier of the stop intended for passengers (GTFS \`stop_code\`),
+for example the number printed at the stop.
+For a stop that groups several timetable stops of the same name,
+only set if all of them carry the same code.
+`,
+            type: 'string'
+        },
+        stopCodes: {
+            description: `Every distinct stop code (GTFS \`stop_code\`) of the timetable stops this
+stop groups, for example the stops on both sides of a street.
+Ordered by numeric value if all codes are digits, otherwise alphabetically.
+Set for stops with at least one code.
+`,
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        exactStop: {
+            description: `True if this match is one individual stop found by its code
+(see \`stopCode\`): boards for it should not include neighbouring
+stops, for example request departures with \`exactRadius=true\` and
+\`radius=0\`.
+Unset for other matches.
+`,
+            type: 'boolean'
         }
     }
 } as const;
@@ -2937,6 +2965,196 @@ export const RouteInfoSchema = {
             type: 'array',
             items: {
                 '$ref': '#/components/schemas/RouteSegment'
+            }
+        }
+    }
+} as const;
+
+export const RouteMatchSchema = {
+    type: 'object',
+    description: `A transit route (line) matching a name search.
+`,
+    required: ['mode', 'routeId', 'transitRoute', 'routeIndexes', 'score'],
+    properties: {
+        mode: {
+            '$ref': '#/components/schemas/Mode',
+            description: 'Transport mode for this transit route'
+        },
+        routeId: {
+            type: 'string',
+            description: `Feed-prefixed route ID, as \`routeId\` in itinerary legs and departures.
+Pass it as \`routeId\` to \`/api/experimental/route-timetable\`.
+`
+        },
+        transitRoute: {
+            '$ref': '#/components/schemas/TransitRouteInfo'
+        },
+        agencyName: {
+            type: 'string',
+            description: 'Name of the agency operating this transit route'
+        },
+        routeIndexes: {
+            type: 'array',
+            items: {
+                type: 'integer'
+            },
+            description: `Internal route indexes this transit route is operated on, one per
+stop sequence variant. Pass any of them as \`routeIdx\` to
+\`/api/experimental/map/route-details\` to get stops and shapes.
+`
+        },
+        score: {
+            type: 'number',
+            description: `Match score. Higher is better, results are sorted descending.
+Only meaningful relative to the other results of the same query.
+`
+        }
+    }
+} as const;
+
+export const RouteStopTimeSchema = {
+    type: 'object',
+    properties: {
+        arrival: {
+            type: 'string',
+            format: 'date-time',
+            description: `Scheduled arrival. Unset at the first stop and where it equals the departure.
+`
+        },
+        departure: {
+            type: 'string',
+            format: 'date-time',
+            description: 'Scheduled departure. Unset at the last stop.'
+        }
+    }
+} as const;
+
+export const RouteRunSchema = {
+    type: 'object',
+    required: ['tripId', 'pattern', 'stopTimes'],
+    properties: {
+        tripId: {
+            type: 'string',
+            description: 'Trip ID as taken by `/api/v6/trip`'
+        },
+        headsign: {
+            type: 'string'
+        },
+        pattern: {
+            type: 'integer',
+            description: 'Index into `RouteTimetable.patterns`'
+        },
+        stopTimes: {
+            type: 'array',
+            description: 'Scheduled times, one entry per stop of the pattern',
+            items: {
+                '$ref': '#/components/schemas/RouteStopTime'
+            }
+        }
+    }
+} as const;
+
+export const RouteDirectionSchema = {
+    type: 'object',
+    required: ['from', 'to', 'runs'],
+    properties: {
+        directionId: {
+            type: 'integer',
+            description: 'GTFS `direction_id` (0 or 1), unset for trips without one'
+        },
+        headsign: {
+            type: 'string',
+            description: "Most common headsign of the direction's trips"
+        },
+        from: {
+            type: 'string',
+            description: "Name of the most common first stop of the direction's trips"
+        },
+        to: {
+            type: 'string',
+            description: "Name of the most common last stop of the direction's trips"
+        },
+        runs: {
+            type: 'array',
+            description: 'Runs on the service day, ordered by departure from their first stop',
+            items: {
+                '$ref': '#/components/schemas/RouteRun'
+            }
+        }
+    }
+} as const;
+
+export const RoutePatternSchema = {
+    type: 'object',
+    required: ['stops'],
+    properties: {
+        stops: {
+            type: 'array',
+            description: `The stops in order, with \`pickupType\` and \`dropoffType\` from the timetable.
+`,
+            items: {
+                '$ref': '#/components/schemas/Place'
+            }
+        }
+    }
+} as const;
+
+export const RouteTimetableSchema = {
+    type: 'object',
+    description: 'Scheduled runs of one transit route on one service day.',
+    required: ['routeId', 'mode', 'shortName', 'longName', 'date', 'directions', 'patterns'],
+    properties: {
+        routeId: {
+            type: 'string',
+            description: 'Feed-prefixed route ID'
+        },
+        mode: {
+            '$ref': '#/components/schemas/Mode'
+        },
+        routeType: {
+            type: 'integer',
+            description: 'GTFS `route_type`'
+        },
+        shortName: {
+            type: 'string'
+        },
+        longName: {
+            type: 'string'
+        },
+        color: {
+            type: 'string'
+        },
+        textColor: {
+            type: 'string'
+        },
+        agencyId: {
+            type: 'string',
+            description: 'Feed-prefixed agency ID, as taken by `allowedAgencies`'
+        },
+        agencyName: {
+            type: 'string'
+        },
+        date: {
+            type: 'string',
+            description: 'The service day, `YYYY-MM-DD`'
+        },
+        tz: {
+            type: 'string',
+            description: `Time zone of the route's agency (e.g. "Europe/Dublin")`
+        },
+        directions: {
+            type: 'array',
+            description: `Ordered by \`directionId\`; groups without one follow, ordered by \`from\` and \`to\`.
+`,
+            items: {
+                '$ref': '#/components/schemas/RouteDirection'
+            }
+        },
+        patterns: {
+            type: 'array',
+            description: 'Stop lists referenced by `RouteRun.pattern`',
+            items: {
+                '$ref': '#/components/schemas/RoutePattern'
             }
         }
     }

@@ -29,10 +29,10 @@
 #include "motis/place.h"
 #include "motis/server.h"
 #include "motis/tag_lookup.h"
-#include "motis/vehicle_positions.h"
 #include "motis/timetable/clasz_to_mode.h"
 #include "motis/timetable/modes_to_clasz_mask.h"
 #include "motis/timetable/time_conv.h"
+#include "motis/vehicle_positions.h"
 
 namespace n = nigiri;
 
@@ -443,7 +443,15 @@ std::vector<n::rt::run> stop_times::get_runs(
   };
 
   if (query_stop.has_value()) {
-    locations.emplace_back(tt_.locations_.get_root_idx(*query_stop));
+    if (query.exactRadius_) {
+      // The stop and its platforms, not its station: a board for one
+      // platform shows that platform, one for a station all of its own.
+      n::routing::for_each_meta(tt_, nullptr,
+                                n::routing::location_match_mode::kOnlyChildren,
+                                *query_stop, add);
+    } else {
+      locations.emplace_back(tt_.locations_.get_root_idx(*query_stop));
+    }
     if (query.radius_) {
       loc_rtree_.in_radius(*center, static_cast<double>(*query.radius_), add);
     } else {
@@ -589,11 +597,11 @@ api::stoptimes_response stop_times::operator()(
                 .place_ = bwd_compat_lvl_adjust(std::move(place), api_version),
                 .mode_ = to_mode(s.get_clasz(ev_type), api_version),
                 .realTime_ = s.has_rt_data(ev_type),
-                .vehiclePosition_ =
-                    annotation_rtt != nullptr && !run_cancelled &&
-                            rt->vehicle_positions_ != nullptr
-                        ? rt->vehicle_positions_->find(trip_id)
-                        : std::nullopt,
+                .vehiclePosition_ = annotation_rtt != nullptr &&
+                                            !run_cancelled &&
+                                            rt->vehicle_positions_ != nullptr
+                                        ? rt->vehicle_positions_->find(trip_id)
+                                        : std::nullopt,
                 .headsign_ = std::string{s.direction(lang, ev_type)},
                 .tripFrom_ = bwd_compat_lvl_adjust(
                     to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,

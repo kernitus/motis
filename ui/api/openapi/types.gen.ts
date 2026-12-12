@@ -368,6 +368,31 @@ export type Match = {
      * importance of a stop, normalized from [0, 1]
      */
     importance?: number;
+    /**
+     * Short identifier of the stop intended for passengers (GTFS `stop_code`),
+     * for example the number printed at the stop.
+     * For a stop that groups several timetable stops of the same name,
+     * only set if all of them carry the same code.
+     *
+     */
+    stopCode?: string;
+    /**
+     * Every distinct stop code (GTFS `stop_code`) of the timetable stops this
+     * stop groups, for example the stops on both sides of a street.
+     * Ordered by numeric value if all codes are digits, otherwise alphabetically.
+     * Set for stops with at least one code.
+     *
+     */
+    stopCodes?: Array<(string)>;
+    /**
+     * True if this match is one individual stop found by its code
+     * (see `stopCode`): boards for it should not include neighbouring
+     * stops, for example request departures with `exactRadius=true` and
+     * `radius=0`.
+     * Unset for other matches.
+     *
+     */
+    exactStop?: boolean;
 };
 
 /**
@@ -2316,6 +2341,141 @@ export type RouteInfo = {
     segments: Array<RouteSegment>;
 };
 
+/**
+ * A transit route (line) matching a name search.
+ *
+ */
+export type RouteMatch = {
+    /**
+     * Transport mode for this transit route
+     */
+    mode: Mode;
+    /**
+     * Feed-prefixed route ID, as `routeId` in itinerary legs and departures.
+     * Pass it as `routeId` to `/api/experimental/route-timetable`.
+     *
+     */
+    routeId: string;
+    transitRoute: TransitRouteInfo;
+    /**
+     * Name of the agency operating this transit route
+     */
+    agencyName?: string;
+    /**
+     * Internal route indexes this transit route is operated on, one per
+     * stop sequence variant. Pass any of them as `routeIdx` to
+     * `/api/experimental/map/route-details` to get stops and shapes.
+     *
+     */
+    routeIndexes: Array<(number)>;
+    /**
+     * Match score. Higher is better, results are sorted descending.
+     * Only meaningful relative to the other results of the same query.
+     *
+     */
+    score: number;
+};
+
+export type RouteStopTime = {
+    /**
+     * Scheduled arrival. Unset at the first stop and where it equals the departure.
+     *
+     */
+    arrival?: string;
+    /**
+     * Scheduled departure. Unset at the last stop.
+     */
+    departure?: string;
+};
+
+export type RouteRun = {
+    /**
+     * Trip ID as taken by `/api/v6/trip`
+     */
+    tripId: string;
+    headsign?: string;
+    /**
+     * Index into `RouteTimetable.patterns`
+     */
+    pattern: number;
+    /**
+     * Scheduled times, one entry per stop of the pattern
+     */
+    stopTimes: Array<RouteStopTime>;
+};
+
+export type RouteDirection = {
+    /**
+     * GTFS `direction_id` (0 or 1), unset for trips without one
+     */
+    directionId?: number;
+    /**
+     * Most common headsign of the direction's trips
+     */
+    headsign?: string;
+    /**
+     * Name of the most common first stop of the direction's trips
+     */
+    from: string;
+    /**
+     * Name of the most common last stop of the direction's trips
+     */
+    to: string;
+    /**
+     * Runs on the service day, ordered by departure from their first stop
+     */
+    runs: Array<RouteRun>;
+};
+
+export type RoutePattern = {
+    /**
+     * The stops in order, with `pickupType` and `dropoffType` from the timetable.
+     *
+     */
+    stops: Array<Place>;
+};
+
+/**
+ * Scheduled runs of one transit route on one service day.
+ */
+export type RouteTimetable = {
+    /**
+     * Feed-prefixed route ID
+     */
+    routeId: string;
+    mode: Mode;
+    /**
+     * GTFS `route_type`
+     */
+    routeType?: number;
+    shortName: string;
+    longName: string;
+    color?: string;
+    textColor?: string;
+    /**
+     * Feed-prefixed agency ID, as taken by `allowedAgencies`
+     */
+    agencyId?: string;
+    agencyName?: string;
+    /**
+     * The service day, `YYYY-MM-DD`
+     */
+    date: string;
+    /**
+     * Time zone of the route's agency (e.g. "Europe/Dublin")
+     */
+    tz?: string;
+    /**
+     * Ordered by `directionId`; groups without one follow, ordered by `from` and `to`.
+     *
+     */
+    directions: Array<RouteDirection>;
+    /**
+     * Stop lists referenced by `RouteRun.pattern`
+     */
+    patterns: Array<RoutePattern>;
+};
+
 export type HealthResponse = {
     /**
      * GTFSRT, SIRI Lite, VDV AUS, VDV454 feeds.
@@ -3928,6 +4088,7 @@ export type StoptimesData = {
          * If set to `true`, only stations that are phyiscally in the radius are considered.
          * If set to `false`, additionally to the stations in the radius, equivalences with a similar name and children are considered.
          * Use `exactRadius=true` with `radius=0` if you really only want to get events for the given `stopId` (platform or bay) and nothing from stops considered equivalent.
+         * For a station, this includes its own platforms.
          *
          */
         exactRadius?: boolean;
@@ -4264,6 +4425,73 @@ export type RouteDetailsResponse = ({
 });
 
 export type RouteDetailsError = (Error);
+
+export type RouteSearchData = {
+    query: {
+        /**
+         * language tags as used in OpenStreetMap / GTFS
+         * (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+         *
+         */
+        language?: Array<(string)>;
+        /**
+         * Optional. Number of transit routes to return.
+         * If omitted, 10 are returned by default.
+         * Must be <= server config variable `route_search_max_results`.
+         *
+         */
+        numResults?: number;
+        /**
+         * Optional. Used for biasing results towards the coordinate.
+         *
+         * Format: latitude,longitude in degrees
+         *
+         */
+        place?: string;
+        /**
+         * Optional. Used for biasing results towards the coordinate. Higher number = higher bias.
+         *
+         */
+        placeBias?: number;
+        /**
+         * the (potentially partially typed) route name to search for
+         */
+        text: string;
+    };
+};
+
+export type RouteSearchResponse = ({
+    routes: Array<RouteMatch>;
+});
+
+export type RouteSearchError = (Error);
+
+export type RouteTimetableData = {
+    query: {
+        /**
+         * Service day in the format `YYYY-MM-DD`.
+         * Defaults to today in the route's time zone.
+         *
+         */
+        date?: string;
+        /**
+         * language tags as used in OpenStreetMap / GTFS
+         * (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+         *
+         */
+        language?: Array<(string)>;
+        /**
+         * Feed-prefixed route ID, as `routeId` in itinerary legs and departures
+         * or in the results of `/api/experimental/map/route-search`.
+         *
+         */
+        routeId: string;
+    };
+};
+
+export type RouteTimetableResponse = (RouteTimetable);
+
+export type RouteTimetableError = (Error);
 
 export type RentalsData = {
     query?: {
