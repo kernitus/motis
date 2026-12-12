@@ -467,3 +467,54 @@ test('a board that cannot be refreshed for half a minute says since when its row
 	await Promise.all([answer(false), setHidden(page, false)]);
 	await expect(note).toHaveText('Not updated since 09:51');
 });
+
+test('a board whose refreshes stall gives each up, says since when its rows are and refreshes once answers come', async ({
+	page
+}) => {
+	await page.clock.install({ time: new Date(at('09:50')) });
+	await page.clock.pauseAt(new Date('2026-12-10T09:50:30Z'));
+	await page.route('**/api/v1/map/initial', (route) =>
+		route.fulfill({ json: { lat: 53.35, lon: -6.27, zoom: 14, serverConfig: {} } })
+	);
+	await page.route('**/tiles/**/*.mvt', (route) => route.fulfill({ body: Buffer.alloc(0) }));
+	// A stalled request is never answered; only the page can give it up.
+	let stalled = false;
+	await page.route('**/api/v6/stoptimes?*', (route) => {
+		if (stalled) return;
+		return route.fulfill({
+			json: {
+				place: gate,
+				previousPageCursor: '',
+				nextPageCursor: '',
+				stopTimes: [departure('B1', '10:00')]
+			}
+		});
+	});
+	const given = () => page.waitForEvent('requestfailed', (r) => isDepartures(r));
+	const note = page.getByRole('status').filter({ hasText: /Not updated since/ });
+	await Promise.all([
+		page.waitForResponse((r) => isDepartures(r.request())),
+		page.goto('/?language=en&stopId=test_harbour_gate')
+	]);
+	await expect(page.getByRole('button', { name: 'B1', exact: true })).toBeVisible();
+
+	// Each refresh, ten seconds apart, is given up after eight. The third leaves
+	// the last answer more than 30 seconds old.
+	stalled = true;
+	await Promise.all([nextDepartures(page), page.clock.fastForward(10_000)]);
+	for (let i = 0; i < 3; i++) {
+		if (i > 0) await Promise.all([nextDepartures(page), page.clock.fastForward(2_000)]);
+		await Promise.all([given(), page.clock.fastForward(8_000)]);
+		if (i < 2) await expect(note).toHaveCount(0);
+	}
+	await expect(note).toHaveText('Not updated since 09:50');
+	await expect(page.getByRole('button', { name: 'B1', exact: true })).toBeVisible();
+
+	// The next interval asks again, and its answer clears the note.
+	stalled = false;
+	await Promise.all([
+		page.waitForResponse((r) => isDepartures(r.request())),
+		page.clock.fastForward(2_000)
+	]);
+	await expect(note).toHaveCount(0);
+});

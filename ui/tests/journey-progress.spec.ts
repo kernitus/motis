@@ -230,3 +230,25 @@ test('a late vehicle short of the boarding stop is not shown as having left it',
 	await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
 	await expect(page.locator('svg.lucide-rss')).toHaveCount(1);
 });
+
+test('a leg whose vehicle has reached its end shows every one of its stops as passed', async ({
+	page
+}) => {
+	// During the second bus, with no reports, so that only the times place them.
+	await openJourney(page, time('10:25'), () =>
+		journey([
+			transit('B1', [quay, ...bridge, mill]),
+			walk(mill, millGate, '10:12', '10:15'),
+			transit('R7', [millGate, ...hill, summit])
+		])
+	);
+	await expand(page, 5);
+	await expand(page, 2);
+	await expect(stopName(page, 'Hill 2')).toHaveAttribute('aria-current', 'step');
+	await expect(page.locator('[aria-current="step"]')).toHaveCount(1);
+	await expectPassedBefore(
+		page,
+		['Quay', 'Bridge 1', 'Bridge 5', 'Mill', 'Mill Gate', 'Hill 1'],
+		['Hill 2', 'Summit']
+	);
+});

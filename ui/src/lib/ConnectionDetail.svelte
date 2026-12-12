@@ -40,9 +40,11 @@
 	import { page } from '$app/state';
 	import VehiclePositionIndicator from './VehiclePosition.svelte';
 	import VehicleSignal from './VehicleSignal.svelte';
+	import StopCode from './StopCode.svelte';
 	import {
 		getTripOperatingPeriod,
 		getTripProgress,
+		hasFinishedLeg,
 		upcomingStopIndex,
 		type TripProgress
 	} from './tripProgress';
@@ -65,6 +67,11 @@
 		legs.map((leg) => getTripProgress(leg, $vehicleClock, { partOfTrip: leg !== standaloneLeg }))
 	);
 	const upcomingIndexes = $derived(legProgress.map(upcomingStopIndex));
+	// A leg whose vehicle is placed nowhere on it, once its arrival time has
+	// come, has been travelled to its end.
+	const finishedLegs = $derived(
+		legs.map((leg, i) => upcomingIndexes[i] === undefined && hasFinishedLeg(leg, $vehicleClock))
+	);
 	const lastStopIndex = (leg: Leg) => (leg.intermediateStops?.length ?? 0) + 1;
 	const callId = (legIndex: number, index: number) => `${stopListId}-${legIndex}-call-${index}`;
 	const operatingPeriod = $derived(
@@ -114,6 +121,7 @@
 
 	type ProgressState = 'passed' | 'next' | undefined;
 	const progressState = (legIndex: number, index: number): ProgressState => {
+		if (finishedLegs[legIndex]) return 'passed';
 		const upcomingIndex = upcomingIndexes[legIndex];
 		return upcomingIndex === undefined || index > upcomingIndex
 			? undefined
@@ -355,14 +363,16 @@
 				{@const pickupNotAllowedOrEnd = p.pickupType == 'NOT_ALLOWED' && isStartOrEnd != 1}
 				{@const dropoffNotAllowedOrStart = p.dropoffType == 'NOT_ALLOWED' && isStartOrEnd != -1}
 				<div class="flex items-center justify-between">
-					<div class="flex flex-row items-center justify-center">
+					<div class="flex min-w-0 flex-row items-center justify-center">
+						<!-- A block, so that the stop number follows the last word of a name
+						that wraps. -->
 						<Button
-							class="text-[length:inherit] leading-none justify-normal text-wrap p-0 text-left {textColor} {passedColor}"
+							class="block min-w-0 text-[length:inherit] leading-none text-wrap p-0 text-left {textColor} {passedColor}"
 							variant="link"
 							aria-current={state === 'next' ? 'step' : undefined}
 							onclick={() => onClickStop(p.name, p.stopId!, new Date(timestamp))}
 						>
-							{p.name}
+							{p.name}<StopCode code={p.stopCode} name={p.name} class="ml-1.5" />
 						</Button>
 
 						<Alerts alerts={p.alerts} tz={p.tz} variant="icon" />

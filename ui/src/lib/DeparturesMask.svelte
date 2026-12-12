@@ -13,11 +13,14 @@
 
 	let {
 		modes = $bindable(),
-		stopName
+		stopName,
+		stopCode
 	}: {
 		modes: Mode[];
 		// The name of the stop on the board, once it is known.
 		stopName: string;
+		// The number on its pole, if it has one.
+		stopCode?: string;
 	} = $props();
 
 	// The time the user chose. Until they choose one, the field shows the current
@@ -30,14 +33,35 @@
 	// Without a board open, the stop named in the field is the one to show, so
 	// that closing a board or leaving the tab does not leave the field naming a
 	// stop that nothing can bring back.
+	// A stop found by its number is that one pole, whose board leaves out the
+	// stops of the same name nearby. Any other stop's board includes them.
+	const exactOf = (l: Location | undefined) => !!l?.match?.exactStop;
+	const groupCodesOf = (l: Location | undefined) =>
+		l?.match && !l.match.stopCode ? l.match.stopCodes : undefined;
 	const refreshStops = (location?: Location) => {
+		const shown = page.state.selectedStop;
 		let selectedStop =
 			location && location.match
-				? { label: location.label, id: location.match.id }
-				: page.state.selectedStop
-					? { label: page.state.selectedStop.name, id: page.state.selectedStop.stopId }
+				? {
+						label: location.label,
+						id: location.match.id,
+						exact: exactOf(location),
+						codes: groupCodesOf(location)
+					}
+				: shown
+					? {
+							label: shown.name,
+							id: shown.stopId,
+							exact: page.state.exactRadius ?? false,
+							codes: shown.stopCodes
+						}
 					: from?.match
-						? { label: from.label ?? from.match.name, id: from.match.id }
+						? {
+								label: from.label ?? from.match.name,
+								id: from.match.id,
+								exact: exactOf(from),
+								codes: groupCodesOf(from)
+							}
 						: null;
 		if (selectedStop) {
 			onClickStop(
@@ -46,30 +70,72 @@
 				manualTime,
 				arriveBy,
 				false,
-				// preserve exactRadius unless a search result was selected
-				location ? false : page.state.exactRadius
+				selectedStop.exact,
+				selectedStop.codes
 			);
 		}
-		return !!selectedStop;
 	};
 
-	// Shows the field's stop again when the tab is entered without a board.
-	// Returns whether there was one to show.
-	export const reopen = () => refreshStops();
+	// Shows a board again when the tab is entered: the one given, which the page
+	// state held before the tab's own entry replaced it, or else the field's
+	// stop.
+	export const reopen = (board?: {
+		selectedStop: NonNullable<typeof page.state.selectedStop>;
+		stopArriveBy?: boolean;
+		exactRadius?: boolean;
+	}) => {
+		if (!board) {
+			refreshStops();
+			return;
+		}
+		const { selectedStop: shown, stopArriveBy, exactRadius } = board;
+		onClickStop(
+			shown.name,
+			shown.stopId,
+			shown.time,
+			stopArriveBy ?? false,
+			false,
+			exactRadius,
+			shown.stopCodes
+		);
+	};
 
+	// The number the field took from the shared number of the rows of a board
+	// that is not exact, which it gives up once the rows no longer share one.
+	let codeFromRows: string | undefined = undefined;
 	// A board opened from elsewhere, such as the map or a journey, is named in
-	// the field, so that the field always says which stop the board shows.
+	// the field, so that the field always says which stop the board shows. A
+	// group and the exact board of the pole whose id it carries differ only in
+	// exactness, which the field follows too.
 	$effect(() => {
 		const shown = page.state.selectedStop;
 		if (!shown) return;
 		const name = shown.name || stopName;
+		const code = stopCode;
+		const exact = page.state.exactRadius ?? false;
 		untrack(() => {
-			if (from?.match?.id === shown.stopId && (!name || from.label === name)) return;
+			const match = from?.match;
+			const staleCode = !exact && !code && !!match?.stopCode && match.stopCode === codeFromRows;
+			// A stop grouping several poles keeps all their numbers, whichever of
+			// them the board's rows happen to share.
+			if (
+				match?.id === shown.stopId &&
+				!!match.exactStop === exact &&
+				(!name || from.label === name) &&
+				!staleCode &&
+				(!code || match.stopCode === code || !!match.stopCodes?.length)
+			) {
+				return;
+			}
+			codeFromRows = exact ? undefined : code;
 			from = {
 				label: name,
 				match: {
 					type: 'STOP',
 					id: shown.stopId,
+					stopCode: code,
+					...(shown.stopCodes?.length ? { stopCodes: shown.stopCodes } : {}),
+					...(exact ? { exactStop: true } : {}),
 					name,
 					lat: 0,
 					lon: 0,

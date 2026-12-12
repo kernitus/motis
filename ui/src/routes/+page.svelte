@@ -17,7 +17,13 @@
 	import Map from '$lib/map/Map.svelte';
 	import Control from '$lib/map/Control.svelte';
 	import SearchMask from '$lib/SearchMask.svelte';
-	import { parseLocation, posToLocation, toPlaceString, type Location } from '$lib/Location';
+	import {
+		parseLocation,
+		posToLocation,
+		toCodeString,
+		toPlaceString,
+		type Location
+	} from '$lib/Location';
 	import { Card } from '$lib/components/ui/card';
 	import {
 		initial,
@@ -67,7 +73,7 @@
 	import StopTimes from '$lib/StopTimes.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { language, t } from '$lib/i18n/translation';
-	import { pushState, replaceState } from '$app/navigation';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { isTransitLeg, preprocessItinerary, updateItinerary } from '$lib/preprocessItinerary';
 	import * as Tabs from '$lib/components/ui/tabs';
@@ -95,6 +101,11 @@
 	import { getPageTitle } from '$lib/pageTitle';
 	import { currentMinute } from '$lib/minuteClock';
 	import StaleNote from '$lib/StaleNote.svelte';
+	import StopCode from '$lib/StopCode.svelte';
+	import { timeoutSignal } from '$lib/timeoutSignal';
+	import RouteSearch from '$lib/timetable/RouteSearch.svelte';
+	import RouteTimetable from '$lib/timetable/RouteTimetable.svelte';
+	import { routeFromUrl, showRoute, type TimetableView } from '$lib/timetable/navigation';
 
 	const urlParams = browser ? new URLSearchParams(window.location.search) : undefined;
 
@@ -102,20 +113,51 @@
 	const hasDark: boolean = Boolean(urlParams?.has('dark'));
 	const hasLight: boolean = Boolean(urlParams?.has('light'));
 	const isSmallScreen = new MediaQuery('(max-width: 768px)');
-	let activeTab = $derived<'connections' | 'departures' | 'isochrones'>(
+	const tabFromUrl = urlParams?.get('tab');
+	const emptyTab =
+		tabFromUrl === 'departures' || tabFromUrl === 'timetable' ? tabFromUrl : 'connections';
+	let activeTab = $derived<'connections' | 'departures' | 'isochrones' | 'timetable'>(
 		page.state.activeTab ??
-			(urlParams?.has('one')
-				? 'isochrones'
-				: urlParams?.has('stopId')
-					? 'departures'
-					: 'connections')
+			(urlParams?.has('route') ? 'timetable' : urlParams?.has('stopId') ? 'departures' : emptyTab)
 	);
 	let departuresMask = $state<ReturnType<typeof DeparturesMask>>();
 	const setActiveTab = (tab: typeof activeTab) => {
 		activeTab = tab;
-		// Entering the departures tab shows the board for the stop in its field.
-		if (tab === 'departures' && !page.state.selectedStop && departuresMask?.reopen()) return;
-		pushState('', { activeTab: tab });
+		// A board still in the page state, such as one a trip was opened from.
+		const { selectedStop, stopArriveBy, exactRadius } = page.state;
+		// The tab gets an entry of its own, so that closing a board shown on
+		// entering it returns to the tab. Its URL leaves out the route or board of
+		// the tab left and restores the journey search or names the new tab.
+		// A board or route shown on entering the tab adds its own entry.
+		pushStateWithQueryString(tab === 'connections' ? (journeySearchQuery ?? {}) : { tab }, {
+			activeTab: tab
+		});
+		// Entering the departures tab shows that board again at its time, or the
+		// board for the stop in the field.
+		if (tab === 'departures') {
+			departuresMask?.reopen(selectedStop && { selectedStop, stopArriveBy, exactRadius });
+		}
+		// Entering the timetable tab shows the route it was left on again, above
+		// the search, which going back returns to.
+		if (tab === 'timetable' && lastTimetable) {
+			showRoute({ ...lastTimetable, fromSearch: true, fromChooser: false }, false);
+		}
+	};
+	// The route open when the timetable tab was last shown.
+	let lastTimetable: TimetableView | undefined = undefined;
+	$effect(() => {
+		if (activeTab === 'timetable') lastTimetable = page.state.timetable;
+	});
+	let timetableRouteName = $state<string>();
+	const closeTimetable = () => {
+		const shown = page.state.timetable;
+		if (shown?.fromSearch) {
+			// The search is below the route's list of directions, if it was shown.
+			history.go(shown.fromChooser ? -2 : -1);
+		} else {
+			// Opened from a link, the route has no search entry to go back to.
+			pushStateWithQueryString({ tab: 'timetable' }, { activeTab: 'timetable' }, true);
+		}
 	};
 	let dataAttributionLink: string | undefined = $state(undefined);
 	type ColorMode = 'none' | 'stops' | 'rt' | 'route' | 'mode';
@@ -227,6 +269,8 @@
 						toName: to.label || undefined,
 						fromPos: toPosString(from),
 						toPos: toPosString(to),
+						fromCode: toCodeString(from),
+						toCode: toCodeString(to),
 						joinInterlinedLegs: false,
 						detailedLegs: true,
 						detailedTransfers: true,
@@ -320,6 +364,7 @@
 					lon: p.lon,
 					level: p.level ?? 0,
 					id: p.stopId ?? '',
+					stopCode: p.stopCode,
 					areas: [],
 					type: p.stopId ? 'STOP' : 'PLACE',
 					name: p.name,
@@ -342,7 +387,9 @@
 				fromName: from.label || undefined,
 				toName: to.label || undefined,
 				fromPos: toPosString(from),
-				toPos: toPosString(to)
+				toPos: toPosString(to),
+				fromCode: toCodeString(from),
+				toCode: toCodeString(to)
 			}),
 			{
 				selectedItinerary: itinerary,
@@ -370,8 +417,17 @@
 					time,
 					urlParams.get('stopArriveBy') == 'true',
 					true,
-					urlParams.get('exactRadius') == 'true'
+					urlParams.get('exactRadius') == 'true',
+					urlParams
+						.get('stopCodes')
+						?.split(',')
+						.filter((c) => c.length)
 				);
+			}
+
+			const timetableRoute = routeFromUrl(urlParams);
+			if (timetableRoute) {
+				showRoute(timetableRoute, true);
 			}
 
 			const itineraryId = urlParams.get('itineraryId');
@@ -411,11 +467,17 @@
 		parseLocation(
 			urlParams?.get('fromPlace'),
 			urlParams?.get('fromName'),
-			urlParams?.get('fromPos')
+			urlParams?.get('fromPos'),
+			urlParams?.get('fromCode')
 		)
 	);
 	let to = $state<Location>(
-		parseLocation(urlParams?.get('toPlace'), urlParams?.get('toName'), urlParams?.get('toPos'))
+		parseLocation(
+			urlParams?.get('toPlace'),
+			urlParams?.get('toName'),
+			urlParams?.get('toPos'),
+			urlParams?.get('toCode')
+		)
 	);
 	let one = $state<Location>(
 		parseLocation(urlParams?.get('one'), urlParams?.get('oneName'), urlParams?.get('onePos'))
@@ -432,7 +494,9 @@
 	);
 	let via = $state(
 		urlParams?.has('via')
-			? viaParam.map((str, i) => parseLocation(str, viaLabels[`viaLabel${i}`]))
+			? viaParam.map((str, i) =>
+					parseLocation(str, viaLabels[`viaLabel${i}`], undefined, urlParams?.get(`viaCode${i}`))
+				)
 			: undefined
 	);
 	let viaMinimumStay = $state(
@@ -796,7 +860,18 @@
 	// plain objects, which the history can store when a journey is opened.
 	let baseResponse = $state.raw<PlanResponse | Promise<PlanResponse>>();
 	let routingResponses = $state.raw<Array<PlanResponse | Promise<PlanResponse>>>([]);
+	let journeySearchQuery: Record<string, unknown> | undefined;
 	let stopNameFromResponse = $state<string>('');
+	let stopCodeFromResponse = $state<{ stopId: string; exact: boolean; code?: string }>();
+	// Until the board for another stop, or the exact board of a group's pole or
+	// the other way round, has answered, the number it holds is that of the
+	// previous board, which is not shown.
+	const boardStopCode = $derived(
+		stopCodeFromResponse?.stopId === page.state.selectedStop?.stopId &&
+			stopCodeFromResponse?.exact === (page.state.exactRadius ?? false)
+			? stopCodeFromResponse?.code
+			: undefined
+	);
 	let refreshingItinerary = $state(false);
 	const openTripId = $derived(activeTab === 'connections' ? page.state.tripId : undefined);
 	const openTripLeg = $derived(
@@ -811,6 +886,7 @@
 				from,
 				to,
 				one,
+				timetableRoute: page.state.timetable ? timetableRouteName : undefined,
 				selectedStop: page.state.selectedStop,
 				stopArriveBy: page.state.stopArriveBy,
 				stopName: stopNameFromResponse || page.state.selectedStop?.name,
@@ -894,7 +970,8 @@
 	});
 
 	// The isochrones use this time too and are costly to compute again, so on
-	// their tab the minute keeps still.
+	// their tab the minute keeps still. Once it has passed, the time field
+	// offers to bring it up to date.
 	$effect(() => {
 		const minute = $currentMinute;
 		if (activeTab === 'isochrones') return;
@@ -917,6 +994,10 @@
 	// When journeys last arrived. Once searches following the clock have failed
 	// for two minutes the list says how old its journeys are.
 	const staleResultsAfter = 2 * 60_000;
+	// A search following the clock still unanswered after this long has failed.
+	// It is shorter than the minute between searches, so that a stalled planner
+	// makes the journeys stale after the same two minutes as a failing one.
+	const followedSearchTimeout = 45_000;
 	let lastResults: number | undefined = undefined;
 	let resultsStaleSince = $state<number>();
 	// Searches whose error the list shows. Svelte's {#await} keeps that error in
@@ -939,18 +1020,23 @@
 		baseResponse = base;
 		routingResponses = [base];
 		searchedPage = base;
-		pushStateWithQueryString(
-			definedOnly({
-				...q,
-				time: manualTime ? q.time : undefined,
-				...(q.fromPlace == from.label ? {} : { fromName: from.label }),
-				...(q.toPlace == to.label ? {} : { toName: to.label }),
-				...definedOnly({ fromPos: toPosString(from), toPos: toPosString(to) }),
-				...viaLabels
+		journeySearchQuery = definedOnly({
+			...q,
+			time: manualTime ? q.time : undefined,
+			...(q.fromPlace == from.label ? {} : { fromName: from.label }),
+			...(q.toPlace == to.label ? {} : { toName: to.label }),
+			...definedOnly({
+				fromPos: toPosString(from),
+				toPos: toPosString(to),
+				fromCode: toCodeString(from),
+				toCode: toCodeString(to)
 			}),
-			{ activeTab: 'connections' },
-			true
-		);
+			...viaLabels,
+			...definedOnly(
+				Object.fromEntries((via ?? []).map((v, i) => [`viaCode${i}`, toCodeString(v)]))
+			)
+		});
+		pushStateWithQueryString(journeySearchQuery, { activeTab: 'connections' }, true);
 	};
 
 	// Only the time has changed, and the URL carries none, so the history entry
@@ -976,7 +1062,9 @@
 				? baseQuery
 				: { ...baseQuery, query: { ...baseQuery.query, numItineraries: count } };
 		try {
-			const r = await plan(q).then(preprocessItinerary(from, to));
+			const r = await plan({ ...q, signal: timeoutSignal(followedSearchTimeout) }).then(
+				preprocessItinerary(from, to)
+			);
 			const stillShown =
 				generation === searchGeneration &&
 				routingResponses === basis &&
@@ -1300,7 +1388,7 @@
 				<Tabs.Trigger value="departures"
 					>{page.state.stopArriveBy ? t.arrivals : t.departures}</Tabs.Trigger
 				>
-				<Tabs.Trigger value="isochrones">{t.isochrones.title}</Tabs.Trigger>
+				<Tabs.Trigger value="timetable">{t.timetable.title}</Tabs.Trigger>
 			</Tabs.List>
 			<Tabs.Content value="connections" class="min-h-0 overflow-hidden">
 				<Card class="max-h-[calc(97dvh-2.5rem)] overflow-hidden bg-background rounded-lg">
@@ -1365,9 +1453,41 @@
 						bind:this={departuresMask}
 						bind:modes={stopsTransitModes}
 						stopName={stopNameFromResponse}
+						stopCode={boardStopCode}
 					/>
 				</Card>
 			</Tabs.Content>
+			<Tabs.Content
+				value="timetable"
+				class="min-h-0 flex-col overflow-hidden data-[state=active]:flex"
+			>
+				<!-- In the bottom sheet the card ends at the foot of the screen, so that
+				a route's stepping controls stay in view below its stops. -->
+				<Card
+					class="flex {isSmallScreen.current
+						? 'max-h-[calc(100dvh-8rem)]'
+						: 'max-h-[calc(97dvh-2.5rem)]'} min-h-0 flex-col overflow-hidden bg-background rounded-lg"
+				>
+					<!-- The search stays, with its text and results, while a route is
+					open, so that going back shows it as it was. -->
+					<div class={page.state.timetable ? 'hidden' : 'flex min-h-0 flex-col'}>
+						<RouteSearch
+							place={center}
+							onSelect={(route) => showRoute({ routeId: route.routeId, fromSearch: true }, false)}
+						/>
+					</div>
+					{#if activeTab === 'timetable' && page.state.timetable}
+						{#key page.state.timetable.routeId}
+							<RouteTimetable
+								view={page.state.timetable}
+								onClose={closeTimetable}
+								bind:routeName={timetableRouteName}
+							/>
+						{/key}
+					{/if}
+				</Card>
+			</Tabs.Content>
+			<!-- No tab leads here any more; the isochrones stay for the upstream code. -->
 			<Tabs.Content value="isochrones" class="min-h-0 overflow-hidden">
 				<Card class="max-h-[calc(97dvh-2.5rem)] overflow-hidden bg-background rounded-lg">
 					<IsochronesMask
@@ -1377,7 +1497,7 @@
 						bind:maxTravelTime
 						geocodingBiasPlace={center}
 						bind:time={() => time, setTime}
-						followingClock={!manualTime}
+						followingClock={!manualTime && followedMinute === $currentMinute}
 						onFollowClock={() => {
 							// The minute keeps still on this tab, so it is brought up to date.
 							manualTime = undefined;
@@ -1528,6 +1648,12 @@
 						{:else}
 							{t.departuresAt(stopNameFromResponse)}
 						{/if}
+						<StopCode
+							code={boardStopCode}
+							codes={page.state.exactRadius ? undefined : page.state.selectedStop.stopCodes}
+							name={stopNameFromResponse}
+							class="ml-1"
+						/>
 					</h2>
 					<Button
 						variant="ghost"
@@ -1548,8 +1674,10 @@
 							bind:stop
 							bind:stopMarker
 							bind:stopNameFromResponse
+							bind:stopCodeFromResponse
 							arriveBy={page.state.stopArriveBy}
 							exactRadius={page.state.exactRadius}
+							groupCodes={page.state.selectedStop.stopCodes}
 							modes={stopsTransitModes}
 						/>
 					{/key}

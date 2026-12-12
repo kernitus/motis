@@ -133,6 +133,10 @@
 	const applyPosition = (position: { coords: { latitude: number; longitude: number } }) => {
 		from = posToLocation({ lat: position.coords.latitude, lon: position.coords.longitude }, 0);
 	};
+
+	// A chosen stop's number in either field sits to the left of the button that
+	// swaps them, which straddles both fields 2.5rem to 4.75rem from their end.
+	const swapButtonClearance = '5.25rem';
 </script>
 
 <div
@@ -144,6 +148,7 @@
 		name="from"
 		placeholder={t.from}
 		class="pr-8"
+		stopCodeInset={swapButtonClearance}
 		bind:selected={from}
 		bind:items={fromItems}
 	/>
@@ -151,6 +156,7 @@
 		place={geocodingBiasPlace}
 		name="to"
 		placeholder={t.to}
+		stopCodeInset={swapButtonClearance}
 		bind:selected={to}
 		bind:items={toItems}
 	/>

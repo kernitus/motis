@@ -20,6 +20,10 @@ export type Translations = {
 	useCurrentTime: string;
 	// Beside results whose refreshing has failed for a while.
 	notUpdatedSince: (time: string) => string;
+	// The number on a stop's pole, read out beside its name.
+	stopNumber: (code: string) => string;
+	// The numbers of a stop that groups several poles, read out as a list.
+	stopNumbers: (codes: string) => string;
 	transfers: string;
 	walk: string;
 	bike: string;
@@ -198,6 +202,39 @@ export type Translations = {
 		noData: string;
 		requestFailed: string;
 	};
+	// The tab that shows one route's runs, one run at a time.
+	timetable: {
+		title: string;
+		search: string;
+		searchHint: string;
+		searching: string;
+		searchFailed: string;
+		noRoutes: string;
+		retry: string;
+		loading: string;
+		loadFailed: string;
+		routeNotFound: string;
+		backToSearch: string;
+		reverse: string;
+		chooseDirection: string;
+		// A direction's next departure from now, beside it in the list of directions.
+		nextDeparture: (time: string) => string;
+		oneDirection: string;
+		scheduledTimes: string;
+		runPosition: (n: number, total: number) => string;
+		// Opens the run in the trip view, which shows its live times.
+		liveTrip: string;
+		firstRun: string;
+		previousRun: string;
+		nextRun: string;
+		lastRun: string;
+		serviceDate: string;
+		noServiceOnDate: (date: string) => string;
+		noServiceAhead: (days: number) => string;
+		noLaterService: (days: number) => string;
+		noEarlierService: (days: number) => string;
+		dayLoadFailed: string;
+	};
 	alerts: {
 		validFrom: string;
 		until: string;
@@ -248,6 +285,7 @@ export type Translations = {
 		default: string;
 		fromTo: (from: string, to: string) => string;
 		isochronesFrom: (place: string) => string;
+		timetable: (route: string) => string;
 	};
 	tickets: string;
 	routeInformation: string;

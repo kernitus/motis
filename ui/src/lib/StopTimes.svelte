@@ -24,27 +24,37 @@
 	import * as maplibregl from 'maplibre-gl';
 	import Alerts from './Alerts.svelte';
 	import StaleNote from './StaleNote.svelte';
+	import { timeoutSignal } from './timeoutSignal';
+	import StopCode from './StopCode.svelte';
 
 	let {
 		stopId,
 		time: queryTime,
 		stopNameFromResponse = $bindable(),
+		stopCodeFromResponse = $bindable(),
 		stop = $bindable(),
 		stopMarker = $bindable(),
 		arriveBy,
 		modes,
-		exactRadius = false
+		exactRadius = false,
+		groupCodes
 	}: {
 		stopId: string;
 		// Without a time the board starts from now.
 		time?: Date;
 		arriveBy?: boolean;
 		stopNameFromResponse: string;
+		// The number the board's heading names: the pole's on an exact board,
+		// otherwise the one every row's stop shares, if they share one and the
+		// stop is not known to group several numbers.
+		stopCodeFromResponse?: { stopId: string; exact: boolean; code?: string };
 		stop: Location | undefined;
 		stopMarker: maplibregl.Marker | undefined;
 		modes: Mode[];
 		// only show the events of this exact stop (no parent / child / equivalent stops)
 		exactRadius?: boolean;
+		// The numbers of the poles a stop groups, if known.
+		groupCodes?: string[];
 	} = $props();
 
 	let query = $derived({
@@ -52,7 +62,8 @@
 		time: queryTime?.toISOString(),
 		arriveBy,
 		mode: modes,
-		exactRadius: exactRadius ? true : undefined,
+		// Only this pole, without the stops of the same name nearby.
+		...(exactRadius ? { exactRadius: true, radius: 0 } : {}),
 		n: 10,
 		language: [language]
 	});
@@ -113,8 +124,16 @@
 		return track(throwOnError(stoptimes({ query: { ...query, pageCursor } })));
 	};
 
+	// A refresh still unanswered after this long has failed. It is shorter than
+	// the refresh interval, so that the next interval asks again and a stalled
+	// server makes the rows stale as soon as a failing one does.
+	const refreshTimeout = 8_000;
+
 	const fetchPage = async (pageQuery: typeof query & { pageCursor?: string }) => {
-		const { data, error } = await stoptimes({ query: pageQuery });
+		const { data, error } = await stoptimes({
+			query: pageQuery,
+			signal: timeoutSignal(refreshTimeout)
+		});
 		if (error || !data) throw error;
 		return data;
 	};
@@ -128,7 +147,12 @@
 	// would go, so a page that replaces a failed one needs a block of its own.
 	let recoveries = $state(0);
 	const refresh = async () => {
-		if (refreshing || document.hidden || earlierLoaded) return;
+		if (document.hidden || earlierLoaded) return;
+		if (refreshing) {
+			// The rows age while a refresh is still on its way.
+			unanswered();
+			return;
+		}
 		const shown = responses;
 		// A page asked for with "later" and still on its way would be lost.
 		if (shown.length > 1 && shown.some((p) => p instanceof Promise && !failed.has(p))) return;
@@ -179,6 +203,34 @@
 		};
 	});
 
+	// A board that is not exact also lists the stops of the same name nearby,
+	// and the heading names a number only if all the rows' stops share it. An
+	// exact board names its stop's number, though a station's board also lists
+	// its platforms. A row names its own stop's number where the heading does
+	// not name the same one. A group known to have several numbers is named by
+	// all of them, so that its board never passes for that of one of its poles
+	// when the rows loaded happen to leave from that pole alone.
+	let placeStopCode = $state<string>();
+	const namedByGroup = $derived(!exactRadius && (groupCodes?.length ?? 0) > 1);
+	const sharedRowCode = $derived.by(() => {
+		const codes = new Set(
+			responses.flatMap((r) =>
+				r instanceof Promise ? [] : r.stopTimes.map((s) => s.place.stopCode ?? '')
+			)
+		);
+		const [only] = codes;
+		return codes.size === 1 && only ? only : undefined;
+	});
+	const headingCode = $derived(
+		exactRadius ? placeStopCode : namedByGroup ? undefined : sharedRowCode
+	);
+	$effect(() => {
+		// Until rows arrive the number named before stays, so that loading the
+		// same stop again does not take it away for a moment.
+		if (responses.every((r) => r instanceof Promise)) return;
+		stopCodeFromResponse = { stopId, exact: exactRadius, code: headingCode };
+	});
+
 	const pages = new PagedEntries(
 		() => responses,
 		(r: StoptimesResponse) => r.stopTimes
@@ -194,6 +246,7 @@
 				throw { error: response.error.error, status: response.response.status };
 			}
 			stopNameFromResponse = response.data?.place?.name || '';
+			placeStopCode = response.data?.place?.stopCode;
 			let placeFromResponse = response.data?.place;
 			stop = posToLocation(
 				maplibregl.LngLat.convert([placeFromResponse.lon, placeFromResponse.lat])
@@ -265,6 +318,13 @@
 				<div class="flex-col text-base">
 					<div class="flex justify-between">
 						<Route class="text-ellipsis mb-2" l={stopTime} {onClickTrip} />
+						{#if stopTime.place.stopCode !== headingCode}
+							<StopCode
+								code={stopTime.place.stopCode}
+								name={stopTime.place.name}
+								class="ml-auto mt-1.5 h-fit"
+							/>
+						{/if}
 						{#if stopTime.place.track}
 							{@const fullName =
 								(getModeLabel(stopTime.mode) == 'Track' ? t.track : t.platform) +

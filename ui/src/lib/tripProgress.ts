@@ -48,6 +48,15 @@ export function getTripOperatingPeriod(leg: Leg) {
 	return start !== undefined && end !== undefined && end > start ? { start, end } : undefined;
 }
 
+/**
+ * Whether the vehicle has reached the end of the leg by `now`: its arrival,
+ * live where that is known, has come. A cancelled leg is never finished.
+ */
+export function hasFinishedLeg(leg: Leg, now: number) {
+	const period = leg.tripId && !leg.cancelled ? getTripOperatingPeriod(leg) : undefined;
+	return period !== undefined && now >= period.end;
+}
+
 const tripCalls = (leg: Leg) => {
 	const stops = [leg.from, ...(leg.intermediateStops ?? []), leg.to];
 	return stops.map((stop, index) => {

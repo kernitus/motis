@@ -293,52 +293,6 @@ test('the journey list keeps following the clock with later journeys loaded and 
 	expect(changedQuery.has('numItineraries')).toBe(false);
 });
 
-test('the isochrones go back from a chosen time to the current one on request', async ({
-	page
-}) => {
-	await page.clock.install({ time: new Date('2026-12-10T09:50:00Z') });
-	await page.clock.pauseAt(new Date('2026-12-10T09:50:30Z'));
-	await page.route('**/api/v1/map/initial', (route) =>
-		route.fulfill({ json: { lat: 53.36, lon: -6.25, zoom: 13, serverConfig: {} } })
-	);
-	await page.route('**/tiles/**/*.mvt', (route) => route.fulfill({ body: Buffer.alloc(0) }));
-	await page.route('**/api/v1/rentals**', (route) =>
-		route.fulfill({
-			json: { providerGroups: [], providers: [], stations: [], vehicles: [], zones: [] }
-		})
-	);
-	await page.route('**/api/v6/one-to-all?*', (route) =>
-		route.fulfill({ json: { one: museum, all: [] } })
-	);
-	const isIsochrones = (r: Request) => new URL(r.url()).pathname === '/api/v6/one-to-all';
-	const chosen = '2026-12-10T15:00:00.000Z';
-	await page.goto(`/?language=en&one=${museum.lat},${museum.lon}&time=${chosen}`);
-	const field = page.getByRole('tabpanel').locator('input[type="datetime-local"]');
-	await expect(field).toHaveValue('2026-12-10T15:00');
-	const [first] = await Promise.all([
-		page.waitForRequest(isIsochrones),
-		page.clock.fastForward(400)
-	]);
-	expect(timeOf(first)).toBe(chosen);
-
-	// On this tab the time keeps still, yet going back to the current time
-	// takes the minute it is now.
-	await page.clock.fastForward(60_000);
-	await expect(field).toHaveValue('2026-12-10T15:00');
-	const useNow = page.getByRole('tabpanel').getByRole('button', { name: 'Use the current time' });
-	await useNow.click();
-	await expect(field).toHaveValue('2026-12-10T09:51');
-	await expect(useNow).toBeHidden();
-	await expect(page).toHaveURL(
-		(url) => url.searchParams.has('one') && !url.searchParams.has('time')
-	);
-	const [current] = await Promise.all([
-		page.waitForRequest(isIsochrones),
-		page.clock.fastForward(400)
-	]);
-	expect(timeOf(current)).toBe('2026-12-10T09:51:00.000Z');
-});
-
 test('a journey list whose search failed shows the journeys of the next minute, and says since when they are once searching keeps failing', async ({
 	page
 }) => {
@@ -401,4 +355,59 @@ test('a journey list whose search failed shows the journeys of the next minute, 
 	await Promise.all([answer(false), setHidden(page, false)]);
 	await expect(note).toHaveText('Not updated since 09:54');
 	await expect(card('09:59')).toBeVisible();
+});
+
+test('a journey list whose searches stall gives each up and says since when its journeys are', async ({
+	page
+}) => {
+	await page.clock.install({ time: new Date('2026-12-10T09:50:00Z') });
+	await page.clock.pauseAt(new Date('2026-12-10T09:50:30Z'));
+	await page.route('**/api/v1/map/initial', (route) =>
+		route.fulfill({ json: { lat: 53.36, lon: -6.25, zoom: 13, serverConfig: {} } })
+	);
+	await page.route('**/tiles/**/*.mvt', (route) => route.fulfill({ body: Buffer.alloc(0) }));
+	// A stalled search is never answered; only the page can give it up.
+	let stalled = false;
+	await page.route('**/api/v6/plan?*', (route) => {
+		if (stalled) return;
+		return route.fulfill({
+			json: {
+				from: museum,
+				to: station,
+				direct: [],
+				itineraries: [journeyAfter(timeOf(route.request())!)],
+				previousPageCursor: '',
+				nextPageCursor: ''
+			}
+		});
+	});
+	const answered = () => page.waitForResponse((r) => isPlan(r.request()));
+	const given = () => page.waitForEvent('requestfailed', (r) => isPlan(r));
+	const nextPlan = () => page.waitForRequest(isPlan);
+	const card = (hhmm: string) => page.locator('button', { hasText: hhmm });
+	const note = page.getByRole('status').filter({ hasText: /Not updated since/ });
+
+	await Promise.all([
+		answered(),
+		page.goto(
+			`/?language=en&fromPlace=${museum.lat},${museum.lon}&toPlace=${station.lat},${station.lon}`
+		)
+	]);
+	await expect(card('09:55')).toBeVisible();
+
+	// Each minute's search is given up after 45 seconds. The second leaves the
+	// journeys more than two minutes old.
+	stalled = true;
+	await Promise.all([nextPlan(), page.clock.fastForward(30_000)]);
+	await Promise.all([given(), page.clock.fastForward(45_000)]);
+	await expect(note).toHaveCount(0);
+	await Promise.all([nextPlan(), page.clock.fastForward(15_000)]);
+	await Promise.all([given(), page.clock.fastForward(45_000)]);
+	await expect(note).toHaveText('Not updated since 09:50');
+	await expect(card('09:55')).toBeVisible();
+
+	stalled = false;
+	await Promise.all([answered(), page.clock.fastForward(15_000)]);
+	await expect(note).toHaveCount(0);
+	await expect(card('09:58')).toBeVisible();
 });

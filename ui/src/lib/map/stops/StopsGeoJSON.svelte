@@ -1,9 +1,10 @@
 <script lang="ts">
 	import Layer from '$lib/map/Layer.svelte';
 	import GeoJSON from '$lib/map/GeoJSON.svelte';
-	import type { Itinerary, Leg } from '@motis-project/motis-client';
+	import type { Itinerary, Leg, Place } from '@motis-project/motis-client';
 	import { onClickStop } from '../../utils';
 	import { getColor } from '../../modeStyle';
+	import { shownStopCode, stopLabelExpression } from '$lib/stopCode';
 
 	let {
 		itinerary = $bindable(),
@@ -12,6 +13,13 @@
 		itinerary: Itinerary;
 		theme: 'dark' | 'light';
 	} = $props();
+
+	// The label and stop number of a stop. A stop without a number to show has
+	// none in its properties at all, which the label layer tests for.
+	const labelOf = (p: Place) => {
+		const stopCode = shownStopCode(p.stopCode, p.name);
+		return { label: p.name, ...(stopCode ? { stopCode } : {}) };
+	};
 
 	function stopsToGeoJSON(legs: Leg[]): GeoJSON.GeoJSON {
 		return {
@@ -28,6 +36,7 @@
 							properties: {
 								stopId: l.from.stopId,
 								name: l.from.name,
+								...labelOf(l.from),
 								time: l.from.arrival ?? l.from.departure,
 								color: getColor(l)[0]
 							}
@@ -38,6 +47,7 @@
 							properties: {
 								stopId: l.to.stopId,
 								name: l.to.name,
+								...labelOf(l.to),
 								time: l.to.arrival,
 								color: getColor(l)[0]
 							}
@@ -53,6 +63,7 @@
 								properties: {
 									stopId: s.stopId,
 									name: s.name,
+									...labelOf(s),
 									time: s.arrival,
 									color: getColor(l)[0]
 								}
@@ -95,7 +106,7 @@
 		type="symbol"
 		beforeLayerId="itinerary-anchor"
 		layout={{
-			'text-field': ['get', 'name'],
+			'text-field': stopLabelExpression(theme == 'dark' ? '#bbbbbb' : '#555555'),
 			'text-font': ['Noto Sans Regular'],
 			'text-size': 12,
 			'text-offset': [0, 1],

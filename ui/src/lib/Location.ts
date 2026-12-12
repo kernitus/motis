@@ -60,7 +60,8 @@ export function posToLocation(pos: maplibregl.LngLatLike, level?: number): Locat
 export const parseLocation = (
 	place?: string | null | undefined,
 	name?: string | null | undefined,
-	pos?: string | null | undefined
+	pos?: string | null | undefined,
+	codes?: string | null | undefined
 ): Location => {
 	if (!place || place.trim() === '') {
 		return { label: name ?? '', match: undefined };
@@ -74,7 +75,7 @@ export const parseLocation = (
 		}
 		return coord;
 	}
-	return parseIDToLocation(place, name, pos);
+	return parseIDToLocation(place, name, pos, codes);
 };
 
 // A stop is identified by its ID alone, which says nothing about where it is.
@@ -83,9 +84,11 @@ export const parseLocation = (
 export const parseIDToLocation = (
 	place: string,
 	name?: string | undefined | null,
-	pos?: string | undefined | null
+	pos?: string | undefined | null,
+	codes?: string | undefined | null
 ): Location => {
 	const coord = parseCoordinatesToLocation(pos ?? undefined);
+	const stopCodes = codes?.split(',').filter((c) => c.length) ?? [];
 	return {
 		label: name || '',
 		match: {
@@ -97,7 +100,16 @@ export const parseIDToLocation = (
 			type: 'STOP',
 			name: name || '',
 			tokens: [],
-			score: 0
+			score: 0,
+			...(stopCodes.length === 1 ? { stopCode: stopCodes[0] } : {}),
+			...(stopCodes.length > 1 ? { stopCodes } : {})
 		}
 	};
+};
+
+// The numbers of a stop for the URL, beside its name, so that a reload or a
+// shared link shows them again. Several are separated by commas.
+export const toCodeString = (l: Location | undefined): string | undefined => {
+	if (l?.match?.type !== 'STOP') return undefined;
+	return l.match.stopCode || (l.match.stopCodes?.length ? l.match.stopCodes.join(',') : undefined);
 };

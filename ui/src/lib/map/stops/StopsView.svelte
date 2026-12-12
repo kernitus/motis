@@ -10,6 +10,7 @@
 	import { ensureStopIcons, stopIconId } from './stopIcons';
 	import { colors } from '$lib/map/style';
 	import { LEVEL_MIN_ZOOM } from '$lib/constants';
+	import { shownStopCode, stopLabelExpression } from '$lib/stopCode';
 
 	let {
 		map,
@@ -27,7 +28,8 @@
 
 	const labelColors = $derived({
 		text: colors[theme].text,
-		halo: colors[theme].textHalo
+		halo: colors[theme].textHalo,
+		stopCode: theme === 'dark' ? '#7a7a7a' : '#6b6b6b'
 	});
 
 	const GROUPING_MAX_ZOOM = 16;
@@ -135,6 +137,9 @@
 					? [...s.modes.filter((mode) => mode !== 'RIDE_SHARING'), 'RIDE_SHARING']
 					: s.modes;
 				const mode = modes?.[0];
+				// A grouped marker stands for several poles, which one number would
+				// misname.
+				const stopCode = grouped ? undefined : shownStopCode(s.stopCode, s.name);
 				return {
 					type: 'Feature',
 					geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
@@ -147,6 +152,8 @@
 						// clicking them shows the departures of exactly this stop.
 						exactRadius: !grouped,
 						label: !grouped && s.track ? s.track : s.name,
+						// Left out rather than undefined, which a layer would still find.
+						...(stopCode ? { stopCode } : {}),
 						modes: modes?.length ? JSON.stringify(modes) : undefined,
 						icon: stopIconId(mode),
 						iconDimmed: stopIconId(mode, true),
@@ -179,7 +186,7 @@
 				'symbol-sort-key': byLevel(['get', 'iconSize'], ['+', ['get', 'iconSize'], 10]),
 				'icon-allow-overlap': true,
 				'icon-ignore-placement': true,
-				'text-field': ['step', ['zoom'], '', 9, ['get', 'label']],
+				'text-field': ['step', ['zoom'], '', 9, stopLabelExpression(labelColors.stopCode)],
 				'text-font': ['Noto Sans Regular'],
 				'text-size': 11,
 				'text-offset': [0, 1.1],

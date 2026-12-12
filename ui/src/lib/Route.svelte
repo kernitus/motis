@@ -10,29 +10,23 @@
 	}: {
 		l: LegLike;
 		class?: string;
-		onClickTrip: (tripId: string) => void;
+		// Without it the badge only names the route and is not a button.
+		onClickTrip?: (tripId: string) => void;
 		compact?: boolean;
 	} = $props();
 
 	const modeIcon = $derived(getModeStyle(l)[0]);
+	const badgeClass = $derived(
+		cn(
+			'flex items-center text-nowrap rounded-full font-bold',
+			compact ? 'pl-1.5 pr-0.5 h-6 text-xs' : 'pl-2 pr-1 h-8',
+			l.displayName ? (compact ? 'pr-2' : 'pr-3') : undefined,
+			className
+		)
+	);
 </script>
 
-<button
-	class={cn(
-		'flex items-center text-nowrap rounded-full font-bold',
-		compact ? 'pl-1.5 pr-0.5 h-6 text-xs' : 'pl-2 pr-1 h-8',
-		l.displayName ? (compact ? 'pr-2' : 'pr-3') : undefined,
-		className
-	)}
-	style={routeColor(l)}
-	onclick={() => {
-		if (l.tripId) {
-			onClickTrip(l.tripId);
-		} else {
-			console.log('tripId missing', l);
-		}
-	}}
->
+{#snippet content()}
 	<svg
 		class={cn(
 			'relative',
@@ -41,7 +35,27 @@
 	>
 		<use xlink:href={`#${modeIcon}`}></use>
 	</svg>
-	<div class="text-center">
+	<span class="text-center">
 		{l.displayName}
-	</div>
-</button>
+	</span>
+{/snippet}
+
+{#if onClickTrip}
+	<button
+		class={badgeClass}
+		style={routeColor(l)}
+		onclick={() => {
+			if (l.tripId) {
+				onClickTrip(l.tripId);
+			} else {
+				console.log('tripId missing', l);
+			}
+		}}
+	>
+		{@render content()}
+	</button>
+{:else}
+	<span class={badgeClass} style={routeColor(l)}>
+		{@render content()}
+	</span>
+{/if}

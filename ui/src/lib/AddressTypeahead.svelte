@@ -8,6 +8,15 @@
 	import { getModeStyle, type LegLike } from './modeStyle';
 	import { clearHistoryLocations, getHistoryLocations, recordHistoryLocation } from './history';
 	import { cn } from './utils';
+	import { locationKeys } from './locationKeys';
+	import StopCode from './StopCode.svelte';
+	import { shownStopCode, shownStopCodes } from './stopCode';
+
+	const stopCodeOf = (match: Match | undefined) =>
+		match?.type === 'STOP' ? match.stopCode : undefined;
+	// The numbers of a stop grouping several poles, where it has no single one.
+	const stopCodesOf = (match: Match | undefined) =>
+		match?.type === 'STOP' && !match.stopCode ? match.stopCodes : undefined;
 
 	let {
 		items = $bindable([]),
@@ -18,7 +27,8 @@
 		type,
 		transitModes,
 		onChange = () => {},
-		class: className
+		class: className,
+		stopCodeInset = '0.5rem'
 	}: {
 		items?: Array<Location>;
 		selected: Location;
@@ -29,6 +39,9 @@
 		transitModes?: Mode[];
 		onChange?: (location: Location) => void;
 		class?: string;
+		// How far from the field's trailing edge the chosen stop's number sits,
+		// clear of any control placed over the field.
+		stopCodeInset?: string;
 	} = $props();
 
 	let inputValue = $state('');
@@ -41,6 +54,22 @@
 	};
 
 	const showHistoryHint = $derived(!inputValue && items.length > 0);
+	const itemKeys = $derived(locationKeys(items));
+
+	// The chosen stop's number sits inside the field rather than in its text, so
+	// that it is not searched for. It gives way as soon as the text is edited.
+	const selectedStopCode = $derived(
+		selected?.label && inputValue === selected.label
+			? shownStopCode(stopCodeOf(selected.match), selected.label)
+			: undefined
+	);
+	const selectedStopCodes = $derived(
+		selected?.label && inputValue === selected.label && !selectedStopCode
+			? shownStopCodes(stopCodesOf(selected.match), selected.label)
+			: []
+	);
+	const hasSelectedStopCode = $derived(!!selectedStopCode || selectedStopCodes.length > 0);
+	let stopCodeWidth = $state(0);
 
 	const restoreSelectedLabel = () => {
 		if (!inputValue && selected?.label) {
@@ -186,31 +215,45 @@
 		}
 	}}
 >
-	<Combobox.Input
-		{placeholder}
-		{name}
-		bind:ref
-		class={cn(
-			'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-			className
-		)}
-		autocomplete="off"
-		oninput={(e: Event) => (inputValue = (e.currentTarget as HTMLInputElement).value)}
-		onfocus={() => {
-			if (!inputValue) {
-				open = true;
-			}
-		}}
-		onpointerdown={() => {
-			if (!open) {
-				inputValue = '';
-				open = true;
-			}
-		}}
-		onblur={restoreSelectedLabel}
-		aria-label={placeholder}
-		data-combobox-input={inputValue}
-	/>
+	<div class="relative">
+		<Combobox.Input
+			{placeholder}
+			{name}
+			bind:ref
+			style={hasSelectedStopCode
+				? `padding-right: calc(${stopCodeInset} + ${stopCodeWidth}px + 0.5rem)`
+				: undefined}
+			class={cn(
+				'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+				className
+			)}
+			autocomplete="off"
+			oninput={(e: Event) => (inputValue = (e.currentTarget as HTMLInputElement).value)}
+			onfocus={() => {
+				if (!inputValue) {
+					open = true;
+				}
+			}}
+			onpointerdown={() => {
+				if (!open) {
+					inputValue = '';
+					open = true;
+				}
+			}}
+			onblur={restoreSelectedLabel}
+			aria-label={placeholder}
+			data-combobox-input={inputValue}
+		/>
+		{#if hasSelectedStopCode}
+			<span
+				class="pointer-events-none absolute top-1/2 flex -translate-y-1/2"
+				style="right: {stopCodeInset}"
+				bind:offsetWidth={stopCodeWidth}
+			>
+				<StopCode code={selectedStopCode} codes={selectedStopCodes} name={undefined} />
+			</span>
+		{/if}
+	</div>
 	{#if items.length !== 0}
 		<Combobox.Portal>
 			<Combobox.Content
@@ -235,13 +278,15 @@
 					</div>
 				{/if}
 
-				{#each items as item (item.match)}
+				<!-- Stops found by their number can share a name and a number, so each
+				row is told apart by its area. Keys never repeat: see locationKeys. -->
+				{#each items as item, i (itemKeys[i])}
 					<Combobox.Item
 						class="flex w-full cursor-default select-none rounded-sm py-4 pl-4 pr-2 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50"
 						value={`${picks}|${JSON.stringify(item.match)}`}
 						label={item.label}
 					>
-						<div class="flex items-center grow">
+						<div class="flex min-w-0 items-center grow">
 							<div class="size-6">
 								{#if item.match?.type == 'STOP'}
 									{@render modeCircle(item.match.modes?.length ? item.match.modes![0] : 'BUS')}
@@ -259,12 +304,24 @@
 									{/if}
 								{/if}
 							</div>
-							<div class="flex flex-col ml-4">
-								<span class="font-semibold text-nowrap text-ellipsis overflow-hidden">
-									{item.match?.name}
+							<div class="flex min-w-0 flex-col ml-4">
+								<span class="flex min-w-0 items-baseline gap-1.5">
+									<span class="font-semibold text-nowrap text-ellipsis overflow-hidden">
+										{item.match?.name}
+									</span>
+									<StopCode code={stopCodeOf(item.match)} name={item.match?.name} />
 								</span>
-								<span class="text-muted-foreground text-nowrap text-ellipsis overflow-hidden">
-									{getDisplayArea(item.match)}
+								<!-- Several numbers go on the second line, so that they leave the
+								name its width on a phone. -->
+								<span class="flex min-w-0 items-baseline gap-1.5 text-muted-foreground">
+									<StopCode
+										codes={stopCodesOf(item.match)}
+										code={undefined}
+										name={item.match?.name}
+									/>
+									<span class="text-nowrap text-ellipsis overflow-hidden">
+										{getDisplayArea(item.match)}
+									</span>
 								</span>
 							</div>
 						</div>

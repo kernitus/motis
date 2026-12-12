@@ -68,7 +68,8 @@ export const closeItinerary = () => {
 			page.state.selectedStop.time,
 			page.state.stopArriveBy ?? false,
 			true,
-			page.state.exactRadius ?? false
+			page.state.exactRadius ?? false,
+			page.state.selectedStop.stopCodes
 		);
 		return;
 	}
@@ -85,19 +86,30 @@ export const onClickStop = (
 	arriveBy: boolean = false,
 	replace: boolean = false,
 	// only show the events of this exact stop (no parent / child / equivalent stops)
-	exactRadius: boolean = false
+	exactRadius: boolean = false,
+	// the numbers of the poles a stop groups, if known
+	stopCodes?: string[]
 ) => {
 	pushStateWithQueryString(
 		{
 			stopArriveBy: arriveBy,
 			stopId,
 			...(time ? { time: time.toISOString() } : {}),
-			exactRadius
+			exactRadius,
+			// Separated by commas, as the journey fields' numbers are, so that a
+			// reload still names the group by all its numbers.
+			...(stopCodes?.length ? { stopCodes: stopCodes.join(',') } : {})
 		},
 		{
 			stopArriveBy: arriveBy,
 			exactRadius,
-			selectedStop: { name, stopId, time },
+			// A copy, as the history can store only plain values.
+			selectedStop: {
+				name,
+				stopId,
+				time,
+				...(stopCodes?.length ? { stopCodes: [...stopCodes] } : {})
+			},
 			selectedItinerary: replace ? undefined : page.state.selectedItinerary,
 			tripId: replace ? undefined : page.state.tripId,
 			activeTab: 'departures'

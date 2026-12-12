@@ -4,10 +4,12 @@ import type { Itinerary } from '@motis-project/motis-client';
 import { formatDateTimeWithTimeZone } from '$lib/toDateTime';
 
 export type PageTitleState = {
-	activeTab: 'connections' | 'departures' | 'isochrones';
+	activeTab: 'connections' | 'departures' | 'isochrones' | 'timetable';
 	from: Location;
 	to: Location;
 	one: Location;
+	// The name of the route open on the timetable tab.
+	timetableRoute?: string;
 	selectedStop?: { name: string };
 	stopArriveBy?: boolean;
 	stopName?: string;
@@ -26,6 +28,10 @@ export const getPageTitle = (state: PageTitleState, translations: Translations):
 				? translations.arrivalsAt(stopName)
 				: translations.departuresAt(stopName);
 		}
+	}
+
+	if (state.activeTab === 'timetable' && state.timetableRoute) {
+		return pageTitle.timetable(state.timetableRoute);
 	}
 
 	if (state.activeTab === 'isochrones') {

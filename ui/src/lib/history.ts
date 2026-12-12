@@ -31,8 +31,11 @@ function save(data: HistoryLocation[]): void {
 	localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
-function isSamePlace(l1: Location, l2: Location): boolean {
+// A stop found by its name carries the id and position of its first pole, so
+// only exactness tells it apart from that pole found by its number.
+export function isSamePlace(l1: Location, l2: Location): boolean {
 	return (
+		!!l1.match!.exactStop === !!l2.match!.exactStop &&
 		Math.abs(l1.match!.lat - l2.match!.lat) < COORDINATE_ROUNDING_ERROR_THRESHOLD &&
 		Math.abs(l1.match!.lon - l2.match!.lon) < COORDINATE_ROUNDING_ERROR_THRESHOLD
 	);

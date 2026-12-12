@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Leg, Place } from '@motis-project/motis-client';
-import { getTripProgress, upcomingStopIndex } from './tripProgress';
+import { getTripProgress, hasFinishedLeg, upcomingStopIndex } from './tripProgress';
 import { joinInterlinedLegs } from './preprocessItinerary';
 
 const time = (hhmm: string) => `2026-12-${hhmm.startsWith('23:') ? '09' : '10'}T${hhmm}:00Z`;
@@ -505,6 +505,16 @@ describe('progress on a leg of a journey', () => {
 		const beyond = report(53.372, '00:09');
 		expect(at('00:09', beyond)).toMatchObject({ nextStop: terminal, nextStopIndex: 3 });
 		expect(upcomingStopIndex(partAt('00:09', beyond))).toBeUndefined();
+	});
+
+	it('finishes a leg once its live arrival has come, unless it is cancelled', () => {
+		const late = { ...rail, endTime: time('00:14') };
+		const finished = (hhmm: string, leg: Leg) => hasFinishedLeg(leg, Date.parse(time(hhmm)));
+		expect(finished('00:09', rail)).toBe(false);
+		expect(finished('00:10', rail)).toBe(true);
+		expect(finished('00:12', late)).toBe(false);
+		expect(finished('00:14', late)).toBe(true);
+		expect(finished('00:14', { ...late, cancelled: true })).toBe(false);
 	});
 
 	it('does not estimate a place on the leg for a fresh report off it', () => {
