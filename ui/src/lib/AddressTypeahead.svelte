@@ -281,13 +281,14 @@
 				<!-- Stops found by their number can share a name and a number, so each
 				row is told apart by its area. Keys never repeat: see locationKeys. -->
 				{#each items as item, i (itemKeys[i])}
+					{@const area = getDisplayArea(item.match)}
 					<Combobox.Item
-						class="flex w-full cursor-default select-none rounded-sm py-4 pl-4 pr-2 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50"
+						class="flex w-full cursor-pointer select-none rounded-sm py-4 pl-4 pr-2 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50"
 						value={`${picks}|${JSON.stringify(item.match)}`}
 						label={item.label}
 					>
 						<div class="flex min-w-0 items-center grow">
-							<div class="size-6">
+							<div class="size-6 shrink-0">
 								{#if item.match?.type == 'STOP'}
 									{@render modeCircle(item.match.modes?.length ? item.match.modes![0] : 'BUS')}
 								{:else if item.match?.type == 'ADDRESS'}
@@ -304,29 +305,27 @@
 									{/if}
 								{/if}
 							</div>
-							<div class="flex min-w-0 flex-col ml-4">
-								<span class="flex min-w-0 items-baseline gap-1.5">
-									<span class="font-semibold text-nowrap text-ellipsis overflow-hidden">
-										{item.match?.name}
-									</span>
-									<StopCode code={stopCodeOf(item.match)} name={item.match?.name} />
+							<div class="ml-4 flex min-w-0 flex-col gap-0.5">
+								<span class="font-semibold text-nowrap text-ellipsis overflow-hidden">
+									{item.match?.name}
 								</span>
-								<!-- Several numbers go on the second line, so that they leave the
-								name its width on a phone. -->
-								<span class="flex min-w-0 items-baseline gap-1.5 text-muted-foreground">
-									<StopCode
-										codes={stopCodesOf(item.match)}
-										code={undefined}
-										name={item.match?.name}
-									/>
-									<span class="text-nowrap text-ellipsis overflow-hidden">
-										{getDisplayArea(item.match)}
+								<StopCode
+									code={stopCodeOf(item.match)}
+									codes={stopCodesOf(item.match)}
+									name={item.match?.name}
+									variant="suggestion"
+								/>
+								{#if area}
+									<span class="text-nowrap text-ellipsis overflow-hidden text-muted-foreground">
+										{area}
 									</span>
-								</span>
+								{/if}
 							</div>
 						</div>
 						{#if item.match?.type == 'STOP'}
-							<div class="mt-1 ml-4 flex flex-row gap-1.5 items-center">
+							<div
+								class="mt-1 ml-4 flex max-w-[40%] shrink-0 flex-wrap items-center justify-end gap-1.5"
+							>
 								{#each item.match.modes! as mode, i (i)}
 									{@render modeCircle(mode)}
 								{/each}

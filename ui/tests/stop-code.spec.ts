@@ -72,7 +72,9 @@ test.describe('on a wide screen', () => {
 		await expect(page.getByText(/Stop number/)).toHaveCount(0);
 	});
 
-	test('stop suggestions show the stop number of each stop that has one', async ({ page }) => {
+	test('stop suggestions show their numbers and can be clicked across the row', async ({
+		page
+	}) => {
 		await setUp(page);
 		const match = (stop: typeof gate, stopCode?: string) => ({
 			type: 'STOP',
@@ -96,13 +98,21 @@ test.describe('on a wide screen', () => {
 		await page.clock.fastForward(150);
 		const withCode = page.getByRole('option', { name: 'Harbour Gate Stop number 7591' });
 		await expect(withCode).toBeVisible();
-		await expect(withCode.getByText('7591', { exact: true })).toBeVisible();
+		const number = withCode.getByText('7591', { exact: true });
+		await number.hover();
+		await expect(number).toHaveCSS('cursor', 'pointer');
+		await expect(withCode.getByText('Harbour Gate', { exact: true })).toHaveCSS(
+			'cursor',
+			'pointer'
+		);
+		await expect(withCode).toHaveCSS('cursor', 'pointer');
+		await expect(withCode.getByTitle('Stop number 7591')).toHaveCount(0);
 		await expect(page.getByRole('option', { name: 'Market Cross', exact: true })).toBeVisible();
 		await expect(page.getByRole('option').getByText(/Stop number/)).toHaveCount(1);
 
 		// Chosen, the stop's number shows in the field, clear of the button that
 		// swaps the fields, and not in the text that would be searched for.
-		await withCode.click();
+		await withCode.click({ position: { x: 4, y: 4 } });
 		await expect(from).toHaveValue('Harbour Gate');
 		const code = page.getByRole('tabpanel').getByTitle('Stop number 7591');
 		await expect(code).toBeVisible();
@@ -144,17 +154,26 @@ test.describe('on a wide screen, grouped stops', () => {
 			})
 		);
 		await page.goto('/?language=en');
-		await page.getByRole('tabpanel').getByPlaceholder('From').pressSequentially('Har');
+		const from = page.getByRole('tabpanel').getByPlaceholder('From');
+		await from.pressSequentially('Har');
 		await page.clock.fastForward(150);
 
 		const pair = page.getByRole('option', { name: 'Harbour Gate Stop numbers 17, 48' });
 		await expect(pair).toBeVisible();
 		await expect(pair.getByText('17 · 48', { exact: true })).toBeVisible();
-		await expect(pair.getByTitle('Stop numbers 17, 48')).toBeVisible();
+		await expect(pair.getByTitle('Stop numbers 17, 48')).toHaveCount(0);
 
 		const many = page.getByRole('option', { name: 'Market Cross Stop numbers 3, 4, 5, 6, 7' });
 		await expect(many).toBeVisible();
 		await expect(many.getByText('3 · 4 · 5 +2', { exact: true })).toBeVisible();
+		await expect(many.getByTitle('Stop numbers 3, 4, 5, 6, 7')).toBeVisible();
+
+		await pair.hover();
+		await expect(from).toHaveAttribute('aria-activedescendant', (await pair.getAttribute('id'))!);
+		await from.press('ArrowDown');
+		await expect(from).toHaveAttribute('aria-activedescendant', (await many.getAttribute('id'))!);
+		await from.press('Enter');
+		await expect(from).toHaveValue('Market Cross');
 	});
 });
 
@@ -774,45 +793,57 @@ test.describe('on a phone', () => {
 test.describe('on a phone, grouped stops', () => {
 	test.use({ viewport: { width: 360, height: 800 } });
 
-	test("a suggested stop's several numbers leave its long name most of the row", async ({
+	test('single and grouped stop numbers sit between the name and area on a phone', async ({
 		page
 	}) => {
 		await setUp(page);
 		const name = 'Saint Columba Hospital Gate Northbound Entrance';
+		const area = { name: 'Northside', adminLevel: 8, matched: false, default: true };
 		await page.route('**/api/v1/geocode?*', (route) =>
 			route.fulfill({
 				json: [
 					{
-						type: 'STOP',
-						id: 'test_hospital',
-						name,
-						lat: 53.35,
-						lon: -6.27,
-						level: 0,
-						areas: [{ name: 'Northside', adminLevel: 8, matched: false, default: true }],
-						tokens: [],
-						score: 1,
-						modes: ['BUS'],
-						stopCodes: ['17', '48', '52', '60']
-					}
+						...suggestion({ ...gate, name }, { stopCodes: ['431027', '431028', '431029'] }),
+						areas: [area],
+						modes: ['RAIL', 'TRAM']
+					},
+					{ ...suggestion(cross, { stopCode: '431030' }), areas: [area] }
 				]
 			})
 		);
 		await page.goto('/?language=en');
 		await page.getByRole('tabpanel').getByPlaceholder('From').pressSequentially('Saint');
 		await page.clock.fastForward(150);
-		const option = page.getByRole('option', { name: new RegExp(`^${name} Stop numbers`) });
-		await expect(option).toBeVisible();
-		const nameText = option.getByText(name, { exact: true });
-		const codes = option.getByText('17 · 48 · 52 +1', { exact: true });
-		await expect(codes).toBeVisible();
-		const [nameBox, codesBox, optionBox] = await Promise.all([
-			box(nameText),
-			box(codes),
-			box(option)
-		]);
-		// The numbers sit on the line below the name, which keeps its width.
-		expect(codesBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
-		expect(nameBox.width).toBeGreaterThan(optionBox.width * 0.5);
+		const list = page.getByRole('listbox');
+		await expect(list).toBeVisible();
+		const listBox = await box(list);
+		for (const { label, accessibleNumbers, visibleNumbers } of [
+			{
+				label: name,
+				accessibleNumbers: 'Stop numbers 431027, 431028, 431029',
+				visibleNumbers: '431027 · 431028 · 431029'
+			},
+			{
+				label: cross.name,
+				accessibleNumbers: 'Stop number 431030',
+				visibleNumbers: '431030'
+			}
+		]) {
+			const option = list.getByRole('option', {
+				name: `${label} ${accessibleNumbers} ${area.name}`,
+				exact: true
+			});
+			const codes = option.getByText(visibleNumbers, { exact: true });
+			await expect(codes).toBeVisible();
+			const [nameBox, codesBox, areaBox] = await Promise.all([
+				box(option.getByText(label, { exact: true })),
+				box(codes),
+				box(option.getByText(area.name, { exact: true }))
+			]);
+			expect(codesBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+			expect(areaBox.y).toBeGreaterThanOrEqual(codesBox.y + codesBox.height);
+			expect(codesBox.x + codesBox.width).toBeLessThanOrEqual(listBox.x + listBox.width);
+			if (label === name) expect(nameBox.width).toBeGreaterThan(listBox.width * 0.5);
+		}
 	});
 });
