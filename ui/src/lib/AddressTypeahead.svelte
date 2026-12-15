@@ -50,10 +50,12 @@
 	let open = $state(false);
 	let lookupTimer: ReturnType<typeof setTimeout>;
 	let lookupGeneration = 0;
+	let lookupText: string | undefined;
 
 	const cancelLookup = () => {
 		clearTimeout(lookupTimer);
 		lookupGeneration++;
+		lookupText = undefined;
 	};
 	onDestroy(cancelLookup);
 
@@ -144,6 +146,7 @@
 			return;
 		}
 		if (error) {
+			lookupText = undefined;
 			console.error('TYPEAHEAD ERROR: ', error);
 			return;
 		}
@@ -160,9 +163,28 @@
 		const text = (e.currentTarget as HTMLInputElement).value;
 		inputValue = text;
 		if (text) {
+			lookupText = text;
 			const generation = lookupGeneration;
 			lookupTimer = setTimeout(() => updateGuesses(text, generation), 150);
 		}
+	};
+
+	const openSelectedSuggestions = (e: KeyboardEvent) => {
+		if (
+			(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') ||
+			open ||
+			!inputValue ||
+			inputValue !== selected?.label ||
+			inputValue === lookupText ||
+			parseCoordinatesToLocation(inputValue)
+		) {
+			return;
+		}
+		// The arrow key opens the list as usual. Look up the prefilled label
+		// now and discard any suggestions left over from an older search.
+		items = [];
+		lookupText = inputValue;
+		void updateGuesses(inputValue, lookupGeneration);
 	};
 
 	// Each suggestion's value starts with the number of choices made so far, so
@@ -220,8 +242,6 @@
 	onOpenChange={(o: boolean) => {
 		if (!o) {
 			restoreSelectedLabel();
-		} else if (!items.length && inputValue === selected?.label) {
-			items = historyForType();
 		}
 	}}
 	onValueChange={(e: string) => {
@@ -249,6 +269,7 @@
 			)}
 			autocomplete="off"
 			oninput={editInput}
+			onkeydowncapture={openSelectedSuggestions}
 			onfocus={() => {
 				if (!inputValue) {
 					open = true;

@@ -252,6 +252,62 @@ test('an earlier geocode cannot replace results after editing away and back', as
 	expect(await geocodes()).toEqual(['Harbour', 'Harbour']);
 });
 
+test('arrow keys look up the label of a stop prefilled from a shared journey', async ({ page }) => {
+	const geocodes = await observeGeocodes(page);
+	await page.clock.install({ time: new Date(at('09:50')) });
+	await page.clock.pauseAt(new Date(at('09:51')));
+	await page.route('**/api/v1/map/initial', (route) =>
+		route.fulfill({ json: { lat: 53.35, lon: -6.27, zoom: 14, serverConfig: {} } })
+	);
+	await page.route('**/tiles/**/*.mvt', (route) => route.fulfill({ body: Buffer.alloc(0) }));
+	await page.route('**/api/v1/rentals**', (route) =>
+		route.fulfill({
+			json: { providerGroups: [], providers: [], stations: [], vehicles: [], zones: [] }
+		})
+	);
+	await page.route('**/api/v6/plan?*', (route) =>
+		route.fulfill({ json: { from: gate, to: cross, direct: [], itineraries: [] } })
+	);
+	await page.route('**/api/v1/geocode?*', (route) =>
+		route.fulfill({
+			json: [
+				{
+					type: 'STOP',
+					id: 'test_harbour_north',
+					name: 'Harbour Gate North',
+					lat: gate.lat,
+					lon: gate.lon,
+					level: 0,
+					areas: [],
+					tokens: [],
+					score: 1
+				}
+			]
+		})
+	);
+	const query = new URLSearchParams({
+		language: 'en',
+		fromPlace: gate.stopId,
+		fromName: gate.name,
+		toPlace: cross.stopId,
+		toName: cross.name
+	});
+	await page.goto('/?' + query);
+	const field = page.getByRole('tabpanel').getByPlaceholder('From');
+	await expect(field).toHaveValue(gate.name);
+	await page.clock.runFor(150);
+	expect(await geocodes()).toEqual([]);
+
+	await field.focus();
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByRole('option', { name: /Harbour Gate North/ })).toBeVisible();
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('Enter');
+	await expect(field).toHaveValue('Harbour Gate North');
+	await page.clock.runFor(150);
+	expect(await geocodes()).toEqual([gate.name]);
+});
+
 test('a board a trip was opened from is shown again at its time on going back to the tab, and closing it stays on the tab', async ({
 	page
 }) => {
