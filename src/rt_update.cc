@@ -33,7 +33,11 @@
 #include "motis/repeat.h"
 #include "motis/rt/auser.h"
 #include "motis/rt/feed_poll.h"
+#include "motis/rt/luas_feed.h"
+#include "motis/rt/luas_network.h"
+#include "motis/rt/native_feed.h"
 #include "motis/rt/rt_metrics.h"
+#include "motis/rt/stib_feed.h"
 #include "motis/tag_lookup.h"
 #include "motis/vehicle_positions.h"
 
@@ -83,6 +87,8 @@ struct gtfs_rt_endpoint {
   std::uint32_t feed_id_;
   feed_poll poll_;
   feed_stats stats_;
+  std::shared_ptr<native_feed> native_{};
+  std::optional<luas_filter> filter_{};
 };
 
 struct auser_endpoint {
@@ -119,19 +125,38 @@ endpoints_t make_endpoints(config const& c, data& d) {
     if (dataset.rt_.has_value()) {
       auto const src = d.tags_->get_src(tag);
       for (auto const& ep : *dataset.rt_) {
+        using protocol = config::timetable::dataset::rt::protocol;
         switch (ep.protocol_) {
-          case config::timetable::dataset::rt::protocol::gtfsrt:
+          case protocol::irishrail:
+          case protocol::luas:
+          case protocol::stib:
+          case protocol::nta:
+          case protocol::gtfsrt: {
+            auto native = std::shared_ptr<native_feed>{};
+            auto filter = std::optional<luas_filter>{};
+            if (ep.protocol_ == protocol::nta) {
+              filter.emplace(*d.tt_, src);
+            } else if (!c.timetable_->canned_rt_) {
+              if (ep.protocol_ == protocol::irishrail) {
+                native = make_irishrail_feed(*d.tt_, src, ep);
+              } else if (ep.protocol_ == protocol::luas) {
+                native = make_luas_feed(*d.tt_, src, ep);
+              } else if (ep.protocol_ == protocol::stib) {
+                native = make_stib_feed(*d.tt_, d.shapes_.get(), src, ep);
+              }
+            }
             endpoints.push_back(gtfs_rt_endpoint{
                 ep, src, tag, gtfsrt_metrics{tag, metric_families},
                 static_cast<std::uint32_t>(endpoints.size()),
                 feed_poll{std::chrono::seconds{ep.update_interval_.value_or(
                               c.timetable_->update_interval_)},
                           ep.update_interval_.has_value()},
-                feed_stats{}});
+                feed_stats{}, std::move(native), std::move(filter)});
             break;
-          case config::timetable::dataset::rt::protocol::siri_json:
-          case config::timetable::dataset::rt::protocol::siri: [[fallthrough]];
-          case config::timetable::dataset::rt::protocol::auser:
+          }
+          case protocol::siri_json:
+          case protocol::siri: [[fallthrough]];
+          case protocol::auser:
             endpoints.push_back(auser_endpoint{
                 ep, src, tag, vdvaus_metrics{tag, metric_families}});
             break;
@@ -149,8 +174,14 @@ n::rt::statistics apply_gtfsrt(data const& d,
                                std::string_view const body,
                                std::optional<date::sys_seconds> const now) {
   auto message = transit_realtime::FeedMessage{};
-  auto const stats = n::rt::gtfsrt_update_buf(
-      *d.tt_, rtt, ep.src_, ep.tag_, body, message, false, ep.feed_id_);
+  if (!message.ParseFromArray(body.data(), static_cast<int>(body.size()))) {
+    return {.parser_error_ = true};
+  }
+  if (ep.filter_) {
+    ep.filter_->remove(message);
+  }
+  auto const stats = n::rt::gtfsrt_update_msg(*d.tt_, rtt, ep.src_, ep.tag_,
+                                              message, false, ep.feed_id_);
   if (!stats.parser_error_ && !stats.no_header_) {
     positions.apply(ep.src_, ep.feed_id_, message, now);
   }
@@ -223,6 +254,16 @@ awaitable<n::rt::statistics> update_gtfsrt(
     std::chrono::steady_clock::time_point const cycle) {
   auto const now =
       date::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  if (g.native_) {
+    auto const& msg = g.native_->current(now);
+    if (dump_rt) {
+      auto out = std::ofstream{get_dump_path(g), std::ios::binary};
+      msg.SerializeToOstream(&out);
+    }
+    positions.apply(g.src_, g.feed_id_, msg, now);
+    co_return n::rt::gtfsrt_update_msg(*d.tt_, rtt, g.src_, g.tag_, msg, false,
+                                       g.feed_id_);
+  }
   if (auto const summary = g.stats_.summary(cycle); summary.has_value()) {
     n::log(n::log_lvl::info, "motis.rt", "rt feed {}: {}",
            feed_log_name(g.tag_, g.ep_.url_), *summary);
@@ -232,9 +273,12 @@ awaitable<n::rt::statistics> update_gtfsrt(
     auto retry_after = std::optional<std::chrono::seconds>{};
     auto refused = false;
     try {
-      auto const res =
-          co_await http_GET(boost::urls::url{g.ep_.url_},
-                            g.ep_.headers_.value_or(headers_t{}), timeout);
+      constexpr auto kNtaLimit = 5U * 1024U * 1024U;
+      auto const headers = g.ep_.headers_.value_or(headers_t{});
+      auto const res = co_await (
+          g.filter_ ? http_feed_GET(boost::urls::url{g.ep_.url_}, headers,
+                                    timeout, kNtaLimit)
+                    : http_GET(boost::urls::url{g.ep_.url_}, headers, timeout));
       if (res.result() == http::status::too_many_requests) {
         refused = true;
         retry_after = parse_retry_after(res[http::field::retry_after], now);
@@ -242,7 +286,8 @@ awaitable<n::rt::statistics> update_gtfsrt(
       utl::verify(
           http::to_status_class(res.result()) == http::status_class::successful,
           "HTTP status {}", res.result_int());
-      auto body = get_http_body(res);
+      auto body =
+          g.filter_ ? get_http_body(res, kNtaLimit) : get_http_body(res);
       if (dump_rt) {
         std::ofstream{get_dump_path(g)}.write(body.c_str(),
                                               static_cast<long>(body.size()));
@@ -290,7 +335,7 @@ awaitable<void> update_rt(config const& c,
   } else if (!endpoints.empty()) {
     auto const fetch = utl::to_vec(endpoints, [&](auto const& ep) {
       auto const* g = std::get_if<gtfs_rt_endpoint>(&ep);
-      return g == nullptr || g->poll_.due(cycle);
+      return g == nullptr || (!g->native_ && g->poll_.due(cycle));
     });
     auto awaitables = utl::to_vec(
         endpoints, [&](std::variant<gtfs_rt_endpoint, auser_endpoint>& x) {
@@ -413,16 +458,15 @@ awaitable<void> update_rt(config const& c,
 
   // Update real-time timetable shared pointer.
   auto railviz_rt = std::make_unique<railviz_rt_index>(*d.tt_, *rtt);
-  auto const now =
-      c.timetable_->canned_rt_
-          ? std::optional<date::sys_seconds>{}
-          : std::optional{date::floor<std::chrono::seconds>(
-                std::chrono::system_clock::now())};
+  auto const now = c.timetable_->canned_rt_
+                       ? std::optional<date::sys_seconds>{}
+                       : std::optional{date::floor<std::chrono::seconds>(
+                             std::chrono::system_clock::now())};
   auto vehicle_positions =
       positions.snapshot(*d.tt_, *rtt, *d.tags_, now, d.w_.get(), d.l_.get());
-  auto new_rt = std::make_shared<rt>(
-      std::move(rtt), std::move(elevators), std::move(railviz_rt),
-      std::move(vehicle_positions));
+  auto new_rt =
+      std::make_shared<rt>(std::move(rtt), std::move(elevators),
+                           std::move(railviz_rt), std::move(vehicle_positions));
   std::atomic_store(&d.rt_, std::move(new_rt));
 
   d.metrics_->last_update_rt_.SetToCurrentTime();
@@ -439,12 +483,11 @@ void apply_canned_rt_update(config const& c,
   d.metrics_->gpu_rt_timetable_.Set(finalize_rtt(*d.tt_, *rtt) ? 1.0 : 0.0);
 
   auto railviz_rt = std::make_unique<railviz_rt_index>(*d.tt_, *rtt);
-  auto vehicle_positions = positions.snapshot(*d.tt_, *rtt, *d.tags_,
-                                               std::nullopt, d.w_.get(),
-                                               d.l_.get());
-  auto new_rt = std::make_shared<rt>(
-      std::move(rtt), std::move(d.rt_->e_), std::move(railviz_rt),
-      std::move(vehicle_positions));
+  auto vehicle_positions = positions.snapshot(
+      *d.tt_, *rtt, *d.tags_, std::nullopt, d.w_.get(), d.l_.get());
+  auto new_rt =
+      std::make_shared<rt>(std::move(rtt), std::move(d.rt_->e_),
+                           std::move(railviz_rt), std::move(vehicle_positions));
   std::atomic_store(&d.rt_, std::move(new_rt));
 }
 
@@ -461,6 +504,15 @@ void run_rt_update(boost::asio::io_context& ioc, config const& c, data& d) {
 
         auto endpoints = make_endpoints(c, d);
         auto positions = vehicle_position_updates{};
+        for (auto const& ep : endpoints) {
+          if (auto const* g = std::get_if<gtfs_rt_endpoint>(&ep);
+              g != nullptr && g->native_) {
+            asio::co_spawn(
+                executor,
+                run_native(g->native_, feed_log_name(g->tag_, g->ep_.url_)),
+                asio::detached);
+          }
+        }
 
         // Cycles never start early, so a cycle is at least one interval after
         // the previous one. Taking that as its time keeps clock jitter from

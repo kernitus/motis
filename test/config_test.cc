@@ -286,3 +286,111 @@ timetable:
           update_interval: 10
 )"s));
 }
+
+namespace {
+
+auto native_config() {
+  return config::read(R"(
+timetable:
+  update_interval: 25
+  datasets:
+    ie:
+      path: ie.gtfs.zip
+      rt:
+        - url: https://rail.example.test/current-trains
+          protocol: irishrail
+        - url: https://luas.example.test/
+          protocol: luas
+        - url: https://nta.example.test/TripUpdates
+          protocol: nta
+          update_interval: 50
+        - url: http://proxy.example.test/vehicles?format=protobuf
+    be:
+      path: be.gtfs.zip
+      rt:
+        - url: https://stib.example.test/api
+          protocol: stib
+)"s);
+}
+
+TEST(motis, config_native_rt_protocols) {
+  using protocol = config::timetable::dataset::rt::protocol;
+  auto const c = native_config();
+  auto const& ie = *c.timetable_->datasets_.at("ie").rt_;
+  ASSERT_EQ(4U, ie.size());
+  EXPECT_EQ(protocol::irishrail, ie[0].protocol_);
+  EXPECT_EQ(protocol::luas, ie[1].protocol_);
+  EXPECT_EQ(protocol::nta, ie[2].protocol_);
+  EXPECT_EQ(std::optional{50U}, ie[2].update_interval_);
+  EXPECT_EQ(protocol::gtfsrt, ie[3].protocol_);
+  EXPECT_EQ(protocol::stib,
+            c.timetable_->datasets_.at("be").rt_->front().protocol_);
+  EXPECT_EQ(c, config::read((std::stringstream{} << c).str()));
+}
+
+TEST(motis, config_native_rt_requires_https_without_url_credentials) {
+  auto c = native_config();
+  auto& url = c.timetable_->datasets_.at("ie").rt_->front().url_;
+  for (auto const* invalid : {
+           "http://rail.example.test/",
+           "https:/",
+           "https://%00.example.test/",
+           "https://user:pass@rail.example.test/",
+           "https://rail.example.test/?token=sample",
+           "https://rail.example.test/#fragment",
+       }) {
+    url = invalid;
+    EXPECT_THROW(c.verify(), std::runtime_error);
+  }
+}
+
+TEST(motis, config_native_rt_pairs_luas_and_nta_in_the_same_dataset) {
+  auto c = native_config();
+  auto& ie = *c.timetable_->datasets_.at("ie").rt_;
+  auto& be = *c.timetable_->datasets_.at("be").rt_;
+  auto const nta = ie.at(2U);
+  ie.erase(ie.begin() + 2U);
+  EXPECT_THROW(c.verify(), std::runtime_error);
+  be.push_back(nta);
+  EXPECT_THROW(c.verify(), std::runtime_error);
+  be.pop_back();
+  ie.push_back(nta);
+  EXPECT_NO_THROW(c.verify());
+}
+
+TEST(motis, config_native_rt_rejects_repeated_protocols) {
+  auto c = native_config();
+  auto& rt = *c.timetable_->datasets_.at("ie").rt_;
+  rt.push_back(rt.front());
+  EXPECT_THROW(c.verify(), std::runtime_error);
+}
+
+TEST(motis, config_native_rt_validates_poll_intervals) {
+  using protocol = config::timetable::dataset::rt::protocol;
+  auto c = native_config();
+  for (auto& [tag, dataset] : c.timetable_->datasets_) {
+    for (auto& rt : *dataset.rt_) {
+      if (rt.protocol_ == protocol::gtfsrt) {
+        continue;
+      }
+      auto const previous = rt.update_interval_;
+      rt.update_interval_ = rt.protocol_ == protocol::nta ? 20U : 50U;
+      EXPECT_THROW(c.verify(), std::runtime_error) << tag;
+      rt.update_interval_ = previous;
+    }
+  }
+  EXPECT_NO_THROW(c.verify());
+}
+
+TEST(motis, config_native_rt_requires_clean_timetable_for_trip_updates) {
+  auto c = native_config();
+  c.timetable_->incremental_rt_update_ = true;
+  EXPECT_THROW(c.verify(), std::runtime_error);
+  c.timetable_->datasets_.erase("be");
+  EXPECT_THROW(c.verify(), std::runtime_error);
+  auto& ie = *c.timetable_->datasets_.at("ie").rt_;
+  ie.erase(ie.begin() + 1U, ie.begin() + 3U);
+  EXPECT_NO_THROW(c.verify());
+}
+
+}  // namespace

@@ -1,6 +1,7 @@
 #include "motis/config.h"
 
 #include <iostream>
+#include <set>
 
 #include "boost/url.hpp"
 
@@ -172,27 +173,55 @@ void config::verify() const {
     for (auto const& [id, d] : timetable_->datasets_) {
       utl::verify(!id.contains("_"), "dataset identifier may not contain '_'");
       if (d.rt_.has_value()) {
+        using protocol = timetable::dataset::rt::protocol;
+        auto native_protocols = std::set<protocol>{};
         for (auto const& rt : *d.rt_) {
-          try {
-            boost::urls::url{rt.url_};
-          } catch (std::exception const& e) {
-            throw utl::fail("{} is not a valid url: {}", rt.url_, e.what());
+          auto const p = rt.protocol_;
+          auto const native = p == protocol::irishrail || p == protocol::luas ||
+                              p == protocol::stib || p == protocol::nta;
+          if (native) {
+            auto const parsed = boost::urls::parse_uri(rt.url_);
+            auto const host = parsed ? parsed->host() : std::string{};
+            utl::verify(
+                parsed && parsed->scheme_id() == boost::urls::scheme::https &&
+                    !host.empty() && host.find('\0') == std::string::npos &&
+                    !parsed->has_userinfo() && !parsed->has_query() &&
+                    !parsed->has_fragment(),
+                "dataset {}: native real-time feeds require HTTPS URLs "
+                "without user info, queries or fragments",
+                id);
+            utl::verify(native_protocols.insert(p).second,
+                        "dataset {}: duplicate native real-time protocol", id);
+            utl::verify(
+                p == protocol::irishrail || !timetable_->incremental_rt_update_,
+                "dataset {}: Luas, STIB and NTA require "
+                "incremental_rt_update to be false",
+                id);
+          } else {
+            try {
+              boost::urls::url{rt.url_};
+            } catch (std::exception const& e) {
+              throw utl::fail("{} is not a valid url: {}", rt.url_, e.what());
+            }
           }
-          utl::verify(rt.protocol_ != timetable::dataset::rt::protocol::auser ||
-                          timetable_->incremental_rt_update_,
-                      "VDV AUS requires incremental RT update scheme");
           utl::verify(
-              !rt.update_interval_.has_value() ||
-                  rt.protocol_ == timetable::dataset::rt::protocol::gtfsrt,
-              "rt feed {}: update_interval requires protocol gtfsrt", rt.url_);
+              p != protocol::auser || timetable_->incremental_rt_update_,
+              "VDV AUS requires incremental RT update scheme");
+          utl::verify(!rt.update_interval_.has_value() ||
+                          p == protocol::gtfsrt || p == protocol::nta,
+                      "dataset {}: rt update_interval requires gtfsrt or nta",
+                      id);
           utl::verify(
               rt.update_interval_.value_or(timetable_->update_interval_) >=
                   timetable_->update_interval_,
-              "rt feed {}: update_interval {} is shorter than "
+              "dataset {}: rt update_interval {} is shorter than "
               "timetable.update_interval {}",
-              rt.url_, rt.update_interval_.value_or(0U),
+              id, rt.update_interval_.value_or(0U),
               timetable_->update_interval_);
         }
+        utl::verify(native_protocols.contains(protocol::luas) ==
+                        native_protocols.contains(protocol::nta),
+                    "dataset {}: luas and nta must be configured together", id);
       }
     }
   }

@@ -192,14 +192,7 @@ data::data(std::filesystem::path p, config const& c)
         load_tbd();
       }
       for (auto const& [tag, d] : c.timetable_->datasets_) {
-        if (d.rt_ && utl::any_of(*d.rt_, [](auto const& rt) {
-              return rt.protocol_ ==
-                         config::timetable::dataset::rt::protocol::auser ||
-                     rt.protocol_ ==
-                         config::timetable::dataset::rt::protocol::siri ||
-                     rt.protocol_ ==
-                         config::timetable::dataset::rt::protocol::siri_json;
-            })) {
+        if (d.rt_) {
           load_auser_updater(tag, d);
         }
       }
@@ -447,29 +440,29 @@ void data::load_tiles() {
 
 void data::load_auser_updater(std::string_view tag,
                               config::timetable::dataset const& d) {
-  if (!auser_) {
-    auser_ = std::make_unique<std::map<std::string, auser>>();
-  }
-
-  auto const convert = [](config::timetable::dataset::rt::protocol const p) {
+  using protocol = config::timetable::dataset::rt::protocol;
+  using format = n::rt::vdv_aus::updater::xml_format;
+  auto const convert = [](protocol const p) -> std::optional<format> {
     switch (p) {
-      case config::timetable::dataset::rt::protocol::auser:
-        return n::rt::vdv_aus::updater::xml_format::kVdv;
-      case config::timetable::dataset::rt::protocol::siri:
-        return n::rt::vdv_aus::updater::xml_format::kSiri;
-      case config::timetable::dataset::rt::protocol::siri_json:
-        return n::rt::vdv_aus::updater::xml_format::kSiriJson;
-      case config::timetable::dataset::rt::protocol::gtfsrt: std::unreachable();
+      case protocol::auser: return format::kVdv;
+      case protocol::siri: return format::kSiri;
+      case protocol::siri_json: return format::kSiriJson;
+      case protocol::gtfsrt:
+      case protocol::nta:
+      case protocol::irishrail:
+      case protocol::luas:
+      case protocol::stib: return std::nullopt;
     }
     std::unreachable();
   };
 
   for (auto const& rt : *d.rt_) {
-    if (rt.protocol_ == config::timetable::dataset::rt::protocol::gtfsrt) {
-      continue;
+    if (auto const f = convert(rt.protocol_); f.has_value()) {
+      if (!auser_) {
+        auser_ = std::make_unique<std::map<std::string, auser>>();
+      }
+      auser_->try_emplace(rt.url_, *tt_, tags_->get_src(tag), *f);
     }
-    auser_->try_emplace(rt.url_, *tt_, tags_->get_src(tag),
-                        convert(rt.protocol_));
   }
 }
 

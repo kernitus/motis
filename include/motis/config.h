@@ -75,10 +75,19 @@ struct config {
         std::string url_;
         std::optional<headers_t> headers_{};
 
-        enum struct protocol { gtfsrt, auser, siri, siri_json };
+        enum struct protocol {
+          gtfsrt,
+          auser,
+          siri,
+          siri_json,
+          irishrail,
+          luas,
+          stib,
+          nta
+        };
         protocol protocol_{protocol::gtfsrt};
 
-        // Seconds between fetches of a GTFS-RT feed, at least
+        // Seconds between GTFS-RT or NTA fetches, at least
         // timetable.update_interval. In between, the last body is reused.
         std::optional<unsigned> update_interval_{};
       };
