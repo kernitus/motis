@@ -89,6 +89,8 @@ struct endpoint_state {
   native_interval interval_;
   native_feed::clock::time_point next_{};
   std::uint64_t shortfall_{};
+  std::uint64_t max_shortfall_{};
+  unsigned polls_{};
   unsigned requests_{};
   unsigned failures_{};
 };
@@ -112,10 +114,13 @@ struct stib_feed final : native_feed {
     if (now >= next_summary_) {
       for (auto& endpoint : endpoints_) {
         nigiri::log(nigiri::log_lvl::info, "motis.rt",
-                    "STIB {}: {} requests, {} failed polls",
-                    settings(endpoint.endpoint_).path_, endpoint.requests_,
-                    endpoint.failures_);
-        endpoint.requests_ = endpoint.failures_ = 0U;
+                    "STIB {}: {} polls, {} requests, {} failed polls, "
+                    "maximum shortfall {} records",
+                    settings(endpoint.endpoint_).path_, endpoint.polls_,
+                    endpoint.requests_, endpoint.failures_,
+                    endpoint.max_shortfall_);
+        endpoint.polls_ = endpoint.requests_ = endpoint.failures_ = 0U;
+        endpoint.max_shortfall_ = 0U;
       }
       auto const snapshot_time =
           date::floor<std::chrono::seconds>(std::chrono::system_clock::now());
@@ -153,6 +158,7 @@ private:
                                     fetcher, now, endpoint.interval_);
     auto const path = settings(endpoint.endpoint_).path_;
     endpoint.next_ = result.next_;
+    ++endpoint.polls_;
     endpoint.requests_ += result.requests_;
     if (!result.snapshot_) {
       ++endpoint.failures_;
@@ -166,6 +172,8 @@ private:
       co_return;
     }
     auto const& snapshot = *result.snapshot_;
+    endpoint.max_shortfall_ =
+        std::max(endpoint.max_shortfall_, snapshot.shortfall_);
     try {
       (convert_.*endpoint.convert_)(snapshot.records_, snapshot.fetched_at_);
     } catch (std::exception const&) {
@@ -222,7 +230,6 @@ asio::awaitable<stib_poll_result> poll_stib_endpoint(
                                  .refused_status_ = std::nullopt};
   auto snapshot = stib_records{};
   auto by_key = std::unordered_map<std::string, std::size_t>{};
-  auto remaining = kBodyLimit;
   auto received = std::uint64_t{};
   auto total = std::optional<std::uint64_t>{};
   try {
@@ -234,7 +241,7 @@ asio::awaitable<stib_poll_result> poll_stib_endpoint(
       }
       ++result.requests_;
       auto reply =
-          co_await fetch(std::move(url), headers, remaining, kHttpTimeout);
+          co_await fetch(std::move(url), headers, kBodyLimit, kHttpTimeout);
       if (reply.status_ != 200U) {
         result.refused_status_ = reply.status_;
         if (reply.retry_after_) {
@@ -246,9 +253,8 @@ asio::awaitable<stib_poll_result> poll_stib_endpoint(
       if (result.requests_ == 1U) {
         snapshot.fetched_at_ = reply.received_;
       }
-      utl::verify_silent(reply.body_.size() <= remaining,
-                         "STIB records exceed snapshot size limit");
-      remaining -= reply.body_.size();
+      utl::verify_silent(reply.body_.size() <= kBodyLimit,
+                         "STIB reply exceeds page size limit");
       auto document = json::parse(reply.body_);
       auto& root = document.as_object();
       auto& page = root.at("results").as_array();
@@ -269,7 +275,7 @@ asio::awaitable<stib_poll_result> poll_stib_endpoint(
           snapshot.records_[it->second] = std::move(value);
         }
       }
-      if (page.empty() || !total || received >= *total || remaining == 0U) {
+      if (page.empty() || !total || received >= *total) {
         break;
       }
     }

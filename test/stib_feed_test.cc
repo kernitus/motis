@@ -35,9 +35,11 @@ struct stib_test_api {
         std::string{"https://stib.example.test/datasets/stibmivb/"};
     auto const permissions = headers_t{{"bmc-partner-key", "example-key"}};
     auto const fetch = stib_fetch{
-        [this](std::string url, headers_t const& headers, std::size_t,
+        [this](std::string url, headers_t const& headers,
+               std::size_t body_limit,
                std::chrono::seconds) -> boost::asio::awaitable<feed_response> {
           urls_.push_back(std::move(url));
+          limits_.push_back(body_limit);
           EXPECT_EQ("example-key", headers.at("bmc-partner-key"));
           if (replies_.empty()) {
             throw std::runtime_error{"unexpected request"};
@@ -62,6 +64,7 @@ struct stib_test_api {
   std::deque<exchange> replies_{};
   native_feed::clock::time_point now_{kStart};
   std::vector<std::string> urls_{};
+  std::vector<std::size_t> limits_{};
 };
 
 TEST(stib_feed, pages_by_received_rows_and_keeps_later_duplicate_records) {
@@ -76,6 +79,8 @@ TEST(stib_feed, pages_by_received_rows_and_keeps_later_duplicate_records) {
                                   .elapsed_ = 3s}}};
   auto const result = api.run(stib_endpoint::waiting);
   EXPECT_EQ(2U, result.requests_);
+  constexpr auto limit = std::size_t{32U * 1024U * 1024U};
+  EXPECT_EQ((std::vector{limit, limit}), api.limits_);
   EXPECT_EQ(kStart + 80s, result.next_);
   EXPECT_EQ((std::vector<std::string>{
                 "https://stib.example.test/datasets/stibmivb/rt/WaitingTimes",
