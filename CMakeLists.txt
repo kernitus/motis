@@ -190,8 +190,19 @@ target_link_libraries(motis
     address_formatting_res-res
 )
 
+# --- BENCHMARK ---
+add_executable(motis-native-bench EXCLUDE_FROM_ALL bench/native_feeds.cc)
+target_compile_options(motis-native-bench PRIVATE ${motis-compile-options})
+target_link_libraries(motis-native-bench
+    motislib
+    ianatzdb-res
+    tiles_server_res-res
+    address_formatting_res-res
+)
+
 if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "AppleClang")
     target_link_options(motis PRIVATE -Wl,-no_deduplicate)
+    target_link_options(motis-native-bench PRIVATE -Wl,-no_deduplicate)
 endif()
 
 # --- TEST ---
@@ -222,6 +233,9 @@ file (CREATE_LINK ${CMAKE_SOURCE_DIR}/deps/tiles/profile ${CMAKE_BINARY_DIR}/til
 if (MOTIS_MIMALLOC)
     target_link_libraries(motis ${motis-mimalloc-lib})
     target_compile_definitions(motis PUBLIC USE_MIMALLOC=1)
+    if (NOT WIN32)
+        target_link_libraries(motis-native-bench ${motis-mimalloc-lib})
+    endif()
     if(WIN32)
         add_custom_command(
                 TARGET motis POST_BUILD
