@@ -507,6 +507,7 @@ void run_rt_update(boost::asio::io_context& ioc, config const& c, data& d) {
         for (auto const& ep : endpoints) {
           if (auto const* g = std::get_if<gtfs_rt_endpoint>(&ep);
               g != nullptr && g->native_) {
+            g->native_->set_fetch_metrics(g->metrics_);
             asio::co_spawn(
                 executor,
                 run_native(g->native_, feed_log_name(g->tag_, g->ep_.url_)),

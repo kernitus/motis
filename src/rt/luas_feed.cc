@@ -131,9 +131,8 @@ private:
   asio::awaitable<clock::time_point> discover() {
     auto retry = kDiscoveryRetry;
     try {
-      auto const reply =
-          co_await fetch_native(url_ + "?action=stops&encrypt=false", headers_,
-                                kResponseLimit, kTimeout);
+      auto const reply = co_await fetch(url_ + "?action=stops&encrypt=false",
+                                        headers_, kResponseLimit, kTimeout);
       if (reply.status_ == 200U) {
         auto const total = network_.map_stops(reply.body_);
         auto const mapped = network_.stops().size();
@@ -163,8 +162,8 @@ private:
     requests_.requested(clock::now());
     ++attempts_;
     try {
-      auto const reply = co_await fetch_native(
-          std::string{url.buffer()}, headers_, kResponseLimit, kTimeout);
+      auto const reply = co_await fetch(std::string{url.buffer()}, headers_,
+                                        kResponseLimit, kTimeout);
       if (reply.status_ == 200U) {
         boards_.insert_or_assign(code,
                                  parse_luas_board(reply.body_, code, captured));

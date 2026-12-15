@@ -121,10 +121,14 @@ struct stib_feed final : native_feed {
 
 private:
   asio::awaitable<void> poll_one(endpoint_state& endpoint) {
-    static auto const fetch = stib_fetch{fetch_native};
+    auto const fetcher = stib_fetch{
+        [this](std::string url, headers_t const& headers,
+               std::size_t body_limit, std::chrono::seconds timeout) {
+          return fetch(std::move(url), headers, body_limit, timeout);
+        }};
     static auto const now = stib_clock{clock::now};
     auto const result = co_await poll_stib_endpoint(
-        endpoint.endpoint_, base_url_, headers_, fetch, now);
+        endpoint.endpoint_, base_url_, headers_, fetcher, now);
     auto const path = settings(endpoint.endpoint_).path_;
     endpoint.next_ = result.next_;
     endpoint.requests_ += result.requests_;
