@@ -119,7 +119,7 @@ std::string stib_normalise(std::string_view const text) {
   return result;
 }
 
-n::unixtime_t stib_call::time() const {
+date::sys_seconds stib_call::time() const {
   auto const& call = run_->calls_[index_];
   return call.arrival_ ? *call.arrival_ : *call.departure_;
 }

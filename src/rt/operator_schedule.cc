@@ -1,6 +1,7 @@
 #include "motis/rt/operator_schedule.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <utility>
 
@@ -105,8 +106,12 @@ std::span<operator_run const> operator_schedule::runs(
           auto const sequences = n::loader::gtfs::stop_seq_number_range{
               std::span{tt_.trip_stop_seq_numbers_[resolved_trip]},
               static_cast<n::stop_idx_t>(run.stop_range_.size())};
-          auto native = operator_run{resolved_trip, run, service_day, {}};
-          native.calls_.reserve(run.stop_range_.size());
+          auto const details = tt_.get_gtfs_schedule_details(resolved_trip);
+          auto const n_stops = static_cast<std::size_t>(run.stop_range_.size());
+          auto const has_seconds = details.seconds_.size() == n_stops;
+          auto native = operator_run{
+              resolved_trip, run, service_day, details.service_id_, {}};
+          native.calls_.reserve(n_stops);
           auto sequence = sequences.begin();
           for (auto i = run.stop_range_.from_; i != run.stop_range_.to_;
                ++i, ++sequence) {
@@ -116,16 +121,27 @@ std::span<operator_run const> operator_schedule::runs(
                 directions.empty()
                     ? n::kEmptyTranslation
                     : directions[directions.size() == 1U ? 0U : section];
+            auto const offset =
+                static_cast<std::size_t>(i - run.stop_range_.from_);
+            auto const seconds = has_seconds ? details.seconds_[offset]
+                                             : n::gtfs_event_seconds{};
+            auto const event_at = [&](n::event_type const event,
+                                      std::uint8_t const value) {
+              return date::sys_seconds{tt_.event_time(run.t_, i, event)} +
+                     std::chrono::seconds{
+                         value == n::gtfs_event_seconds::kMissing ? 0U : value};
+            };
             native.calls_.push_back(operator_call{
                 .stop_ = n::stop{stops[i]}.location_idx(),
                 .sequence_ = *sequence,
                 .arrival_ = i == run.stop_range_.from_
                                 ? std::nullopt
-                                : std::optional{tt_.event_time(
-                                      run.t_, i, n::event_type::kArr)},
-                .departure_ = i == last ? std::nullopt
-                                        : std::optional{tt_.event_time(
-                                              run.t_, i, n::event_type::kDep)},
+                                : std::optional{event_at(n::event_type::kArr,
+                                                         seconds.arrival_)},
+                .departure_ = i == last
+                                  ? std::nullopt
+                                  : std::optional{event_at(n::event_type::kDep,
+                                                           seconds.departure_)},
                 .headsign_ = direction == n::kEmptyTranslation
                                  ? tt_.locations_.names_[destination]
                                  : direction});

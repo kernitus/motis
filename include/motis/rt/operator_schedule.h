@@ -21,8 +21,8 @@ namespace motis {
 struct operator_call {
   nigiri::location_idx_t stop_;
   std::uint32_t sequence_;
-  std::optional<nigiri::unixtime_t> arrival_;
-  std::optional<nigiri::unixtime_t> departure_;
+  std::optional<date::sys_seconds> arrival_;
+  std::optional<date::sys_seconds> departure_;
   nigiri::translation_idx_t headsign_;
 };
 
@@ -30,6 +30,7 @@ struct operator_run {
   nigiri::trip_idx_t trip_;
   nigiri::rt::run run_;
   date::sys_days service_day_;
+  nigiri::string_idx_t service_id_;
   std::vector<operator_call> calls_;
 };
 

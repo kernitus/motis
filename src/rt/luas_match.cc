@@ -9,6 +9,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "date/tz.h"
 #include "fmt/format.h"
@@ -41,13 +42,14 @@ constexpr auto kMinAdvantage = 120;
 constexpr auto kNoMatch = -1;
 
 using trip_key = std::pair<n::trip_idx_t, date::sys_days>;
+using service_key = std::variant<n::string_idx_t, n::bitfield_idx_t>;
 using corridor =
     std::tuple<n::location_idx_t, n::location_idx_t, std::string, std::string>;
 using index_pair = std::pair<std::size_t, std::size_t>;
 
 struct segment {
   trip_key trip_;
-  n::bitfield_idx_t calendar_;
+  service_key service_;
   unsigned direction_;
   unsigned first_sequence_, second_sequence_;
   time first_, second_, first_departure_;
@@ -193,11 +195,13 @@ int pairing_cost(observed_pair const& pair, segment const& run) {
 bool valid_at_minute_precision(observed_pair const& pair, segment const& run) {
   using std::chrono::minutes;
   auto const first = date::floor<minutes>(pair.first_->at_);
-  if (run.previous_departure_ && first <= *run.previous_departure_) {
+  if (run.previous_departure_ &&
+      first <= date::floor<minutes>(*run.previous_departure_)) {
     return false;
   }
   // Nigiri propagates the first arrival's delay to the first departure.
-  auto const dwell = run.first_departure_ - run.first_;
+  auto const dwell = date::floor<minutes>(run.first_departure_) -
+                     date::floor<minutes>(run.first_);
   return first + dwell < date::floor<minutes>(pair.second_->at_);
 }
 
@@ -246,14 +250,14 @@ costs candidates(std::span<observed_pair const> const pairs,
                  std::span<segment const> const runs) {
   auto result = costs(pairs.size(), std::vector<int>(runs.size(), kNoMatch));
   for (auto i = std::size_t{0}; i != pairs.size(); ++i) {
-    using calendar = std::pair<n::bitfield_idx_t, date::sys_days>;
+    using calendar = std::pair<service_key, date::sys_days>;
     auto service = std::optional<calendar>{};
     for (auto j = std::size_t{0}; j != runs.size(); ++j) {
       auto const cost = pairing_cost(pairs[i], runs[j]);
       if (cost == kNoMatch) {
         continue;
       }
-      auto const next = calendar{runs[j].calendar_, runs[j].trip_.second};
+      auto const next = calendar{runs[j].service_, runs[j].trip_.second};
       if (service && *service != next) {
         // Several active schedules could explain this tram.
         std::ranges::fill(result[i], kNoMatch);
@@ -461,8 +465,11 @@ void luas_matcher::state::load_day(date::sys_days const today) {
       if (line.empty() || destination.empty()) {
         continue;
       }
-      auto const calendar =
-          schedule_.tt_.transport_traffic_days_[run.run_.t_.t_idx_];
+      auto const service =
+          run.service_id_ == n::string_idx_t::invalid()
+              ? service_key{schedule_.tt_
+                                .transport_traffic_days_[run.run_.t_.t_idx_]}
+              : service_key{run.service_id_};
       for (auto i = 0U; i + 1U < run.calls_.size(); ++i) {
         auto const& a = run.calls_[i];
         auto const& b = run.calls_[i + 1U];
@@ -482,7 +489,7 @@ void luas_matcher::state::load_day(date::sys_days const today) {
           current.conflicting_directions_ = true;
         }
         current.segments_.push_back(segment{{run.trip_, day},
-                                            calendar,
+                                            service,
                                             *direction,
                                             a.sequence_,
                                             b.sequence_,

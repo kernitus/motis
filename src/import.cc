@@ -67,6 +67,27 @@ using std::chrono_literals::operator""h;
 
 namespace motis {
 
+namespace {
+
+std::optional<std::string> gtfs_schedule_details_agency(
+    config::timetable::dataset const& dataset) {
+  using protocol = config::timetable::dataset::rt::protocol;
+  auto agency = std::optional<std::string>{};
+  if (dataset.rt_) {
+    for (auto const& feed : *dataset.rt_) {
+      if (feed.protocol_ == protocol::stib) {
+        return std::string{};
+      }
+      if (feed.protocol_ == protocol::luas) {
+        agency = "10000";
+      }
+    }
+  }
+  return agency;
+}
+
+}  // namespace
+
 struct task {
   friend std::ostream& operator<<(std::ostream& out, task const& t) {
     out << t.name_ << " ";
@@ -215,6 +236,9 @@ void import(config const& c,
           d.extend_calendar_);
       if (d.script_.has_value()) {
         h = cista::build_seeded_hash(h, hash_file(*d.script_));
+      }
+      if (auto const agency = gtfs_schedule_details_agency(d); agency) {
+        h = cista::build_seeded_hash(h, "gtfs_schedule_details"s, *agency);
       }
     }
 
@@ -464,7 +488,9 @@ void import(config const& c,
                                                  cista::mmap::protection::READ}
                                          .view()};
                                })
-                               .value_or("")}};
+                               .value_or(""),
+                       .gtfs_schedule_details_agency_ =
+                           gtfs_schedule_details_agency(dc)}};
                 }),
             {.merge_dupes_intra_src_ = t.merge_dupes_intra_src_,
              .merge_dupes_inter_src_ = t.merge_dupes_inter_src_,

@@ -67,6 +67,8 @@ red,S,following,Terminus,1
 red,S,branch-centre,Branch Terminus,1
 red,S,branch-north,Branch Terminus,1
 red,S,close,Close,1
+red,S,subminute,Short Hop,1
+red,S,dwell,Crossing Dwell,1
 red,S,overlap,Overlap,1
 red,T,overlap-later,Overlap,1
 red,P,night,After Midnight,1
@@ -75,7 +77,6 @@ red,P,night,After Midnight,1
 service_id,date,exception_type
 S,20261212,1
 T,20261212,1
-T,20261213,1
 P,20261211,1
 
 # stop_times.txt
@@ -92,6 +93,11 @@ branch-north,12:02:00,12:02:00,A,1
 branch-north,12:04:00,12:04:00,D,2
 close,12:02:00,12:02:00,A,1
 close,12:03:00,12:03:00,B,2
+subminute,12:42:05,12:42:05,A,1
+subminute,12:42:55,12:42:55,B,2
+dwell,12:00:15,12:00:15,A,1
+dwell,12:01:50,12:02:10,B,2
+dwell,12:02:50,12:02:50,C,3
 overlap,12:18:00,12:18:00,A,1
 overlap,12:20:00,12:20:00,B,2
 overlap-later,12:22:00,12:22:00,A,1
@@ -99,8 +105,9 @@ overlap-later,12:24:00,12:24:00,B,2
 night,24:02:00,24:02:00,A,1
 night,24:04:00,24:04:00,B,2
 )");
-  n::loader::gtfs::load_timetable({.default_tz_ = "Europe/Dublin"}, kSource,
-                                  files, tt, ctx);
+  n::loader::gtfs::load_timetable({.default_tz_ = "Europe/Dublin",
+                                   .gtfs_schedule_details_agency_ = "10000"},
+                                  kSource, files, tt, ctx);
   n::loader::finalize(tt, ctx);
   return tt;
 }
@@ -165,6 +172,34 @@ TEST(luas_match,
   EXPECT_EQ(0, fixture.matcher_.convert(boards, kNow).entity_size());
 }
 
+TEST(luas_match, uses_original_seconds_for_a_short_scheduled_hop) {
+  auto fixture = scenario{};
+  auto boards = luas_boards{};
+  auto const first = kNow + 42min + 45s;
+  auto const second = kNow + 43min + 35s;
+  auto const observed = kNow + 42min;
+  put(boards, "WEST", first, "Short Hop", observed);
+  put(boards, "CENTRE", second, "Short Hop", observed);
+
+  auto const feed = fixture.matcher_.convert(boards, observed);
+  ASSERT_EQ(1, feed.entity_size());
+  auto const& trip = feed.entity(0).trip_update();
+  EXPECT_EQ("subminute", trip.trip().trip_id());
+  ASSERT_EQ(2, trip.stop_time_update_size());
+  EXPECT_EQ(first.time_since_epoch().count(),
+            trip.stop_time_update(0).arrival().time());
+  EXPECT_EQ(second.time_since_epoch().count(),
+            trip.stop_time_update(1).arrival().time());
+}
+
+TEST(luas_match, respects_dwell_across_the_minute_boundary) {
+  auto fixture = scenario{};
+  auto boards = luas_boards{};
+  put(boards, "CENTRE", kNow + 1min + 50s, "Crossing Dwell");
+  put(boards, "EAST", kNow + 2min + 50s, "Crossing Dwell");
+  EXPECT_EQ(0, fixture.matcher_.convert(boards, kNow).entity_size());
+}
+
 TEST(luas_match, keeps_past_forecast_in_ambiguity_check_until_board_expires) {
   auto fixture = scenario{};
   auto boards = luas_boards{};
@@ -202,7 +237,7 @@ TEST(luas_match, preserves_a_trip_assignment_when_a_later_poll_is_ambiguous) {
   EXPECT_EQ(0, independent.convert(later, kNow + 1min).entity_size());
 }
 
-TEST(luas_match, declines_updates_when_two_active_calendars_explain_the_tram) {
+TEST(luas_match, declines_updates_when_two_services_with_the_same_days_fit) {
   auto fixture = scenario{};
   auto boards = luas_boards{};
   put(boards, "WEST", kNow + 18min, "Overlap");

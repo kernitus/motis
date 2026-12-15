@@ -16,7 +16,7 @@ namespace motis {
 std::string stib_normalise(std::string_view);
 
 struct stib_call {
-  nigiri::unixtime_t time() const;
+  date::sys_seconds time() const;
 
   operator_run const* run_;
   nigiri::stop_idx_t index_;
