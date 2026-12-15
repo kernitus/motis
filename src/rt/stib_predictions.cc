@@ -76,14 +76,21 @@ bool placeholder(boost::json::value const& entry) {
   return false;
 }
 
-std::optional<prediction> read_prediction(boost::json::value const& entry) {
+std::optional<prediction> read_prediction(boost::json::value const& entry,
+                                          stib_report& report) {
+  if (!entry.is_object()) {
+    ++report["prediction: bad record"];
+    return std::nullopt;
+  }
   if (placeholder(entry)) {
+    ++report["prediction: placeholder"];
     return std::nullopt;
   }
   auto const* const destination =
       stib_json::field(entry, "destination").if_object();
   auto const& time = stib_json::field(entry, "expectedArrivalTime");
-  if (destination == nullptr || !time.is_string()) {
+  if (destination == nullptr) {
+    ++report["prediction: no destination"];
     return std::nullopt;
   }
   auto result = prediction{};
@@ -95,8 +102,14 @@ std::optional<prediction> read_prediction(boost::json::value const& entry) {
       }
     }
   }
-  auto const parsed = parse_time(time.as_string());
-  if (!parsed || result.destinations_.empty()) {
+  if (result.destinations_.empty()) {
+    ++report["prediction: no destination"];
+    return std::nullopt;
+  }
+  auto const parsed =
+      time.is_string() ? parse_time(time.as_string()) : std::nullopt;
+  if (!parsed) {
+    ++report["prediction: invalid time"];
     return std::nullopt;
   }
   result.at_ = *parsed;
@@ -320,7 +333,10 @@ stib_predictions::~stib_predictions() = default;
 stib_delays stib_predictions::update(stib_schedule const& schedule,
                                      boost::json::array const& records,
                                      date::sys_seconds const fetched,
-                                     transit_realtime::FeedMessage& feed) {
+                                     transit_realtime::FeedMessage& feed,
+                                     stib_report* const diagnostics) {
+  auto ignored = stib_report{};
+  auto& report = diagnostics == nullptr ? ignored : *diagnostics;
   auto& memory = *state_;
   if (memory.fetched_ &&
       (fetched < *memory.fetched_ || fetched - *memory.fetched_ > kMemoryAge)) {
@@ -333,32 +349,49 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
   for (auto const& record : records) {
     auto const line = stib_json::text(stib_json::field(record, "lineid"));
     auto const point = stib_json::text(stib_json::field(record, "pointid"));
-    auto const routes = schedule.routes(line);
-    if (routes.empty()) {
+    if (line.empty() || point.empty()) {
+      ++report["prediction: bad record"];
       continue;
     }
-    auto stops = schedule.served_platforms(point, routes);
-    if (stops.empty()) {
-      continue;
-    }
-    std::ranges::sort(stops);
     auto entries = boost::json::array{};
     try {
       entries = stib_json::list(stib_json::field(record, "passingtimes"));
     } catch (std::invalid_argument const&) {
+      ++report["prediction: bad record"];
       continue;
     } catch (boost::system::system_error const&) {
+      ++report["prediction: bad record"];
       continue;
     }
-    reported[line].insert(begin(stops), end(stops));
+    auto const routes = schedule.routes(line);
+    auto stops = routes.empty() ? stib_schedule::stop_list{}
+                                : schedule.served_platforms(point, routes);
+    std::ranges::sort(stops);
+    if (!stops.empty()) {
+      reported[line].insert(begin(stops), end(stops));
+    }
     for (auto const& entry : entries) {
-      auto passing = read_prediction(entry);
-      if (!passing || passing->at_ < fetched - kPastTolerance) {
+      auto passing = read_prediction(entry, report);
+      if (!passing) {
+        continue;
+      }
+      if (routes.empty()) {
+        ++report["prediction: unknown line"];
+        continue;
+      }
+      if (stops.empty()) {
+        ++report["prediction: unknown stop"];
+        continue;
+      }
+      if (passing->at_ < fetched - kPastTolerance) {
+        ++report["prediction: in the past"];
         continue;
       }
       auto& times = groups[{stops, line, std::move(passing->destinations_)}];
       if (times.size() <= kMaxPredictions) {
         times.insert(passing->at_);
+      } else {
+        ++report["prediction: oversized group"];
       }
     }
   }
@@ -366,6 +399,7 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
   auto per_run = std::map<operator_run const*, std::vector<matched_call>>{};
   for (auto const& [key, times] : groups) {
     if (times.size() > kMaxPredictions) {
+      report["prediction: oversized group"] += times.size();
       continue;
     }
     auto const& [stops, line, destinations] = key;
@@ -382,6 +416,8 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
           matching_calls(schedule, routes, siblings, destinations, ambiguous);
     }
     if (calls.empty()) {
+      report[ambiguous ? "prediction: ambiguous destination"
+                       : "prediction: no trip"] += times.size();
       continue;
     }
     auto const platform =
@@ -389,6 +425,7 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
     if (!std::ranges::all_of(calls, [&](stib_call const& call) {
           return call.run_->calls_[call.index_].stop_ == platform;
         })) {
+      report["prediction: ambiguous platform"] += times.size();
       continue;
     }
 
@@ -398,6 +435,7 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
       return call.time() < low || call.time() > high;
     });
     if (calls.empty()) {
+      report["prediction: outside window"] += times.size();
       continue;
     }
     std::ranges::stable_sort(calls, {}, &stib_call::time);
@@ -408,7 +446,9 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
         link_prior(predicted, previous == end(memory.previous_)
                                   ? prior_span{}
                                   : prior_span{previous->second});
-    for (auto const& [p, c] : assign(predicted, calls, prior)) {
+    auto const matches = assign(predicted, calls, prior);
+    report["prediction: outside window"] += predicted.size() - matches.size();
+    for (auto const& [p, c] : matches) {
       auto const& call = calls[c];
       per_run[call.run_].push_back({call.index_, predicted[p], &key});
     }
@@ -422,10 +462,15 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
   }
   for (auto const& [key, runs] : by_trip) {
     if (runs.size() != 1U) {
+      for (auto const* run : runs) {
+        report["prediction: ambiguous trip"] += per_run.at(run).size();
+      }
       continue;
     }
     auto const& run = *runs.front();
-    auto const kept = consistent(per_run.at(&run));
+    auto& found = per_run.at(&run);
+    auto const kept = consistent(found);
+    report["prediction: contradicts its trip"] += found.size() - kept.size();
     auto const trip_id = schedule.schedule_.trip_id(run.trip_);
     auto const start_date = date::format("%Y%m%d", run.service_day_);
     auto* const entity = feed.add_entity();
@@ -449,6 +494,7 @@ stib_delays stib_predictions::update(stib_schedule const& schedule,
               .count());
       published[*call.group_].emplace_back(call.at_, key);
     }
+    ++report["trip updates"];
   }
   memory.fetched_ = fetched;
   memory.previous_ = std::move(published);

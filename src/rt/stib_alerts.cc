@@ -152,26 +152,38 @@ notice read_notice(boost::json::value const& value) {
 
 void stib_alerts(stib_schedule const& schedule,
                  boost::json::array const& records,
-                 transit_realtime::FeedMessage& feed) {
+                 transit_realtime::FeedMessage& feed,
+                 stib_report* const diagnostics) {
+  auto ignored = stib_report{};
+  auto& report = diagnostics == nullptr ? ignored : *diagnostics;
   auto seen = std::set<std::string, std::less<>>{};
   for (auto const& record : records) {
     auto current = std::optional<notice>{};
     try {
       current.emplace(read_notice(record));
     } catch (std::invalid_argument const&) {
+      ++report["alert: bad record"];
       continue;
     } catch (boost::system::system_error const&) {
+      ++report["alert: bad record"];
       continue;
     }
     auto const& [id, lines, points, descriptions] = *current;
-    if (id.empty() || !seen.insert(id).second ||
-        std::ranges::all_of(descriptions, &std::string::empty)) {
+    if (id.empty()) {
+      ++report["alert: bad record"];
+      continue;
+    }
+    if (!seen.insert(id).second) {
+      ++report["alert: duplicate"];
       continue;
     }
 
     auto routes = std::vector<n::route_id_idx_t>{};
     for (auto const& line : lines) {
       auto const found = schedule.routes(line);
+      if (found.empty()) {
+        ++report["alert: unknown line"];
+      }
       routes.insert(end(routes), begin(found), end(found));
     }
     auto const single_line = lines.size() == 1U && !routes.empty();
@@ -180,11 +192,18 @@ void stib_alerts(stib_schedule const& schedule,
     auto stops = stib_schedule::stop_list{};
     for (auto const& point : points) {
       auto const stop = schedule.resolve_stop(point, filter);
-      if (stop && std::ranges::find(stops, *stop) == end(stops)) {
+      if (!stop) {
+        ++report["alert: unknown stop"];
+      } else if (std::ranges::find(stops, *stop) == end(stops)) {
         stops.push_back(*stop);
       }
     }
     if (routes.empty() && stops.empty()) {
+      ++report["alert: no resolvable line or stop"];
+      continue;
+    }
+    if (std::ranges::all_of(descriptions, &std::string::empty)) {
+      ++report["alert: no text"];
       continue;
     }
 
@@ -238,6 +257,7 @@ void stib_alerts(stib_schedule const& schedule,
       body->set_language(kLanguages[i]);
       body->set_text(descriptions[i]);
     }
+    ++report["alerts"];
   }
 }
 

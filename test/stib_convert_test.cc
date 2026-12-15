@@ -186,5 +186,104 @@ TEST(stib_convert, empty_snapshots_replace_only_their_own_data) {
   EXPECT_EQ(snapshot{}, observe(converter, kNow + 43s));
 }
 
+TEST(stib_convert, rematches_a_fresh_vehicle_when_predictions_change) {
+  auto const tt =
+      n::loader::load({{"stib", kGtfs}}, {}, {kDay, kDay + date::days{2}});
+  auto converter = stib_converter{tt, nullptr, n::source_idx_t{0U}};
+  auto const fetched = kNow + 90s;
+  auto const observed_at =
+      static_cast<std::uint64_t>(fetched.time_since_epoch().count());
+  converter.notices(records(kFirstNotice), kNow);
+  converter.waiting(records(kFirstWaiting), kNow);
+  converter.vehicles(records(kWaitingVehicle), fetched);
+  EXPECT_EQ((std::vector{std::pair{std::string{"t0810"}, observed_at}}),
+            observe(converter, fetched).vehicles_);
+
+  converter.waiting(records(kLatestWaiting), fetched + 20s);
+  auto const corrected = observe(converter, fetched + 20s);
+  EXPECT_EQ((std::vector{std::pair{std::string{"t0820"}, observed_at}}),
+            corrected.vehicles_);
+  EXPECT_EQ((std::vector<std::string>{"alert-works"}), corrected.notices_);
+  EXPECT_EQ(corrected, observe(converter, fetched + 5min - 1s));
+
+  auto expired = corrected;
+  expired.vehicles_.clear();
+  EXPECT_EQ(expired, observe(converter, fetched + 5min));
+}
+
+TEST(stib_convert, rematches_a_fresh_vehicle_without_expired_delays) {
+  auto const tt =
+      n::loader::load({{"stib", kGtfs}}, {}, {kDay, kDay + date::days{2}});
+  auto converter = stib_converter{tt, nullptr, n::source_idx_t{0U}};
+  auto const fetched = kNow + 90s;
+  auto const observed_at =
+      static_cast<std::uint64_t>(fetched.time_since_epoch().count());
+  converter.waiting(records(kFirstWaiting), kNow);
+  converter.vehicles(records(kWaitingVehicle), fetched);
+  EXPECT_EQ((std::vector{std::pair{std::string{"t0810"}, observed_at}}),
+            observe(converter, kNow + 5min - 1s).vehicles_);
+  auto const result = observe(converter, kNow + 5min);
+  EXPECT_TRUE(result.predictions_.empty());
+  EXPECT_EQ((std::vector{std::pair{std::string{"t0820"}, observed_at}}),
+            result.vehicles_);
+}
+
+TEST(stib_convert, reports_the_latest_components_with_fixed_diagnostic_labels) {
+  auto const tt =
+      n::loader::load({{"stib", kGtfs}}, {}, {kDay, kDay + date::days{2}});
+  auto converter = stib_converter{tt, nullptr, n::source_idx_t{0U}};
+  auto notices = records(kFirstNotice);
+  auto duplicate = notices.front();
+  notices.push_back(std::move(duplicate));
+  notices.push_back(boost::json::parse(R"(
+    {"id":"unknown-id","lines":[{"id":"unknown-line"}],
+     "content":[{"text":[{"en":"Operator-specific notice"}]}]}
+  )"));
+  auto predictions = records(kFirstWaiting);
+  predictions.push_back(boost::json::parse(R"(
+    {"pointid":1002,"lineid":"10","passingtimes":[
+      {"expectedArrivalTime":"2026-12-15T08:17:00+01:00",
+       "destination":{"en":"Last stop"},"message":{"en":"Operator-specific message"}},
+      {"expectedArrivalTime":"2026-12-15T08:18:00+01:00"}
+    ]}
+  )"));
+  auto vehicles = records(kMovingVehicle);
+  vehicles.push_back(boost::json::parse(R"(
+    {"lineid":"10","vehiclepositions":[
+      {"pointId":9999,"directionId":"1003","distanceFromPoint":3}
+    ]}
+  )"));
+  converter.notices(notices, kNow);
+  converter.waiting(predictions, kNow);
+  converter.vehicles(vehicles, kNow + 40s);
+  auto expected = stib_report{{"alerts", 1U},
+                              {"alert: duplicate", 1U},
+                              {"alert: no resolvable line or stop", 1U},
+                              {"alert: unknown line", 1U},
+                              {"trip updates", 1U},
+                              {"prediction: no destination", 1U},
+                              {"prediction: placeholder", 1U},
+                              {"vehicle positions", 1U},
+                              {"vehicle: unknown stop", 1U}};
+  EXPECT_EQ(expected, converter.summary(kNow + 40s));
+  EXPECT_EQ(expected, converter.summary(kNow + 41s));
+
+  expected.erase("trip updates");
+  expected.erase("prediction: no destination");
+  expected.erase("prediction: placeholder");
+  expected["waiting times stale"] = 1U;
+  EXPECT_EQ(expected, converter.summary(kNow + 5min));
+
+  expected.erase("vehicle positions");
+  expected.erase("vehicle: unknown stop");
+  expected["vehicle positions stale"] = 1U;
+  EXPECT_EQ(expected, converter.summary(kNow + 5min + 40s));
+
+  converter.waiting(records(kLatestWaiting), kNow + 6min);
+  expected.erase("waiting times stale");
+  expected["trip updates"] = 1U;
+  EXPECT_EQ(expected, converter.summary(kNow + 6min));
+}
+
 }  // namespace
 }  // namespace motis

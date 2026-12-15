@@ -117,6 +117,15 @@ struct stib_feed final : native_feed {
                     endpoint.failures_);
         endpoint.requests_ = endpoint.failures_ = 0U;
       }
+      auto const snapshot_time =
+          date::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+      auto summary = std::string{};
+      for (auto const& [reason, count] : convert_.summary(snapshot_time)) {
+        fmt::format_to(std::back_inserter(summary), "{}{}={}",
+                       summary.empty() ? "" : ", ", reason, count);
+      }
+      nigiri::log(nigiri::log_lvl::info, "motis.rt", "STIB latest: {}",
+                  summary.empty() ? "no records" : summary);
       next_summary_ = now + 1h;
     }
     auto const first = std::min_element(endpoints_.begin(), endpoints_.end(),

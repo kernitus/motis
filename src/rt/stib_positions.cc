@@ -96,11 +96,11 @@ std::vector<raw_position> read_positions(json::value const& record) {
   return out;
 }
 
-std::vector<stib_call> candidate_calls(
-    stib_schedule const& schedule,
-    stib_schedule::route_span const routes,
-    stib_schedule::stop_list const& points,
-    stib_schedule::stop_list const& termini) {
+std::vector<stib_call> candidate_calls(stib_schedule const& schedule,
+                                       stib_schedule::route_span const routes,
+                                       stib_schedule::stop_list const& points,
+                                       stib_schedule::stop_list const& termini,
+                                       bool& ambiguous) {
   auto candidates = std::vector<stib_call>{};
   for (auto const point : points) {
     auto at_point = std::vector<stib_call>{};
@@ -129,6 +129,7 @@ std::vector<stib_call> candidate_calls(
       if (!candidates.empty()) {
         // A live stop number identifies several platforms. The trips towards
         // the vehicle's terminus must narrow it down to one of them.
+        ambiguous = true;
         return {};
       }
       candidates = std::move(at_point);
@@ -369,27 +370,44 @@ void stib_positions(stib_schedule const& schedule,
                     json::array const& records,
                     date::sys_seconds const now,
                     stib_delays const& delays,
-                    rt::FeedMessage& feed) {
+                    rt::FeedMessage& feed,
+                    stib_report* const diagnostics) {
+  auto ignored = stib_report{};
+  auto& report = diagnostics == nullptr ? ignored : *diagnostics;
   auto groups = std::map<group_key, std::vector<vehicle>>{};
   for (auto const& record : records) {
     auto const line = stib_json::text(stib_json::field(record, "lineid"));
-    auto const routes = schedule.routes(line);
-    if (routes.empty()) {
+    if (line.empty()) {
+      ++report["vehicle: bad record"];
       continue;
     }
     auto entries = std::vector<raw_position>{};
     try {
       entries = read_positions(record);
     } catch (std::exception const&) {
+      ++report["vehicle: bad record"];
+      continue;
+    }
+    auto const routes = schedule.routes(line);
+    if (routes.empty()) {
+      report["vehicle: unknown line"] += entries.size();
       continue;
     }
     for (auto& entry : entries) {
       auto const points = schedule.served_platforms(entry.stop_, routes);
+      if (points.empty()) {
+        ++report["vehicle: unknown stop"];
+        continue;
+      }
       auto const terminus = schedule.resolve_stop(entry.terminus_, routes);
       auto termini = terminus ? stib_schedule::stop_list{*terminus}
                               : schedule.platforms(entry.terminus_);
-      auto candidates = candidate_calls(schedule, routes, points, termini);
+      auto ambiguous = false;
+      auto candidates =
+          candidate_calls(schedule, routes, points, termini, ambiguous);
       if (candidates.empty()) {
+        ++report[ambiguous ? "vehicle: ambiguous platform"
+                           : "vehicle: no stop pattern"];
         continue;
       }
       auto direction = std::optional<unsigned>{};
@@ -400,6 +418,7 @@ void stib_positions(stib_schedule const& schedule,
               return schedule.schedule_.direction(call.run_->trip_) !=
                      direction;
             })) {
+          ++report["vehicle: ambiguous direction"];
           continue;
         }
       }
@@ -430,10 +449,13 @@ void stib_positions(stib_schedule const& schedule,
       auto const* call = choose_trip(v, used, delays, now);
       if (call != nullptr) {
         used.insert(call->run_);
+      } else {
+        ++report["vehicle: no trip"];
       }
       add_position(schedule, shapes, v, group.line_,
                    call != nullptr ? *call : typical_call(schedule, v),
                    call != nullptr, now, ids, feed);
+      ++report["vehicle positions"];
     }
   }
 }
