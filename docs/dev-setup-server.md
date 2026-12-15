@@ -55,6 +55,8 @@ Run backend from your development build and UI in watch mode:
 
 ### Irish real-time feeds
 
+The standalone example uses the three NTA feeds. To use TII forecasts for Luas and Irish Rail train positions, follow the [operator protocol settings](setup.md#real-time-protocols) before importing. Set the NTA TripUpdates protocol to `nta`, add `luas` and `irishrail` on the same dataset and keep vehicle positions and alerts on `gtfsrt`. Include the operators' required attribution on the service's data sources page.
+
 The example attaches NTA trip updates, vehicle positions and service alerts to the same Irish timetable. MOTIS requests the feeds from the NTA directly. It fetches vehicle positions every 25 seconds with one token, and trip updates every 50 seconds and alerts every five minutes with the other. The NTA's gateway refuses a fourth request on one token within 60 seconds, although its written policy states one request every 60 seconds. These intervals keep each token to at most three requests in any 60 seconds. [Irish configuration](examples/ireland.yml) · [Per-feed update intervals](setup.md#per-feed-update-intervals) · [NTA fair usage policy](https://developer.nationaltransport.ie/usagepolicy)
 
 Copy the example to a location outside the repository and replace `FIRST_NTA_TOKEN` and `SECOND_NTA_TOKEN` with the pair of tokens from the NTA developer portal. Keep that copy private. Run one MOTIS instance at a time with these tokens, because every instance counts against the same limit.

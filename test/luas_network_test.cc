@@ -126,6 +126,29 @@ TEST(luas_network, rejects_invalid_listing_and_ambiguous_platform_claims) {
   EXPECT_TRUE(network.code(*schedule.find_stop("I"), 1).empty());
 }
 
+TEST(luas_filter, suppresses_known_tram_routes_when_luas_is_missing) {
+  auto gtfs = std::string{kGtfs};
+  for (auto pos = gtfs.find("10000"); pos != std::string::npos;
+       pos = gtfs.find("10000", pos + 5U)) {
+    gtfs.replace(pos, 5U, "other");
+  }
+  auto const tt =
+      n::loader::load({{"test", gtfs}}, {}, {kFirst, kFirst + date::days{4}});
+  auto const filter = motis::luas_filter{tt, kSource};
+  auto feed = transit_realtime::FeedMessage{};
+  feed.mutable_header()->set_gtfs_realtime_version("2.0");
+  for (auto const* route : {"10000_RED_g_a", "bus_r", "10000_GREEN_g_a"}) {
+    auto* entity = feed.add_entity();
+    entity->set_id(route);
+    auto* trip = entity->mutable_trip_update()->mutable_trip();
+    trip->set_route_id(route);
+    trip->set_trip_id("bus");
+  }
+  EXPECT_EQ(2U, filter.remove(feed).removed_);
+  ASSERT_EQ(1, feed.entity_size());
+  EXPECT_EQ("bus_r", feed.entity(0).trip_update().trip().route_id());
+}
+
 TEST(luas_filter, keeps_non_luas_updates_and_other_entity_payloads) {
   auto const tt = load_timetable();
   auto const filter = motis::luas_filter{tt, kSource};

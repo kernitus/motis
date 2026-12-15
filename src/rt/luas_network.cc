@@ -265,9 +265,15 @@ std::string_view luas_network::line(std::string_view const code) const {
 }
 
 luas_filter::luas_filter(n::timetable const& tt, n::source_idx_t const source) {
+  // The national feed can still contain Luas updates when an import lacks
+  // usable tram trips. Only then fall back to the operator's known routes.
+  auto const fallback = [&] {
+    route_ids_.insert({"10000_RED_g_a", "10000_GREEN_g_a"});
+  };
   auto const provider = tt.get_provider_idx(kAgency, source);
   if (provider == n::provider_idx_t::invalid() ||
       to_idx(source) >= tt.route_ids_.size()) {
+    fallback();
     return;
   }
   auto const& routes = tt.route_ids_[source];
@@ -282,6 +288,9 @@ luas_filter::luas_filter(n::timetable const& tt, n::source_idx_t const source) {
         trip_ids_.emplace(tt.trip_id_strings_[trip].view());
       }
     }
+  }
+  if (trip_ids_.empty()) {
+    fallback();
   }
 }
 
