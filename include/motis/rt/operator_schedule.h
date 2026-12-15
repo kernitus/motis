@@ -50,7 +50,7 @@ struct operator_schedule {
   std::optional<unsigned> direction(nigiri::trip_idx_t) const;
 
   // The day is the GTFS service date. Calls can fall outside that civil day.
-  // The view remains valid until its day is evicted from the three-day cache.
+  // The view remains valid while its day is among the three most recently used.
   std::span<operator_run const> runs(date::sys_days service_day);
 
   nigiri::timetable const& tt_;

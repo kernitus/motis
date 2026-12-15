@@ -1,6 +1,7 @@
 #include "motis/rt/operator_schedule.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include "nigiri/loader/gtfs/stop_seq_number_encoding.h"
@@ -83,7 +84,8 @@ std::span<operator_run const> operator_schedule::runs(
     date::sys_days const service_day) {
   if (auto const found = std::ranges::find(days_, service_day, &day_runs::day_);
       found != days_.end()) {
-    return found->runs_;
+    std::rotate(found, std::next(found), days_.end());
+    return days_.back().runs_;
   }
   if (days_.size() == 3U) {
     days_.erase(days_.begin());

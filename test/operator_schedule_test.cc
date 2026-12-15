@@ -130,4 +130,19 @@ TEST(operator_schedule, scopes_agencies_and_stops_to_the_configured_source) {
   EXPECT_TRUE(none.runs(kSunday).empty());
 }
 
+TEST(operator_schedule, keeps_a_recently_revisited_service_day_available) {
+  auto const tt = load_timetable();
+  auto schedule = motis::operator_schedule{tt, n::source_idx_t{0}, "10000"};
+  ASSERT_EQ(1U, schedule.runs(kSaturday).size());
+  ASSERT_EQ(1U, schedule.runs(kSunday).size());
+  EXPECT_TRUE(schedule.runs(kSunday + date::days{1}).empty());
+
+  auto const revisited = schedule.runs(kSaturday);
+  EXPECT_TRUE(schedule.runs(kSunday + date::days{2}).empty());
+
+  ASSERT_EQ(1U, revisited.size());
+  EXPECT_EQ(kSaturday, revisited.front().service_day_);
+  EXPECT_EQ("night", schedule.trip_id(revisited.front().trip_));
+}
+
 }  // namespace
