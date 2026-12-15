@@ -16,9 +16,11 @@ const isEndpoint = (path: string) => (request: Request) => new URL(request.url()
 const planPath = '/api/v6/plan';
 const boardPath = '/api/v6/stoptimes';
 const geocodePath = '/api/v1/geocode';
+const mapInitialPath = '/api/v1/map/initial';
+const rentalsPath = '/api/v1/rentals';
 const stopsPath = '/api/v6/map/stops';
 const tripsPath = '/api/v6/map/trips';
-const searchEndpoints = ['/api/v1/map/initial', geocodePath, planPath, boardPath];
+const searchEndpoints = [mapInitialPath, geocodePath, planPath, boardPath];
 
 function journey(time: string): Itinerary {
 	const startTime = new Date(Date.parse(time) + 5 * 60_000).toISOString();
@@ -105,7 +107,6 @@ async function mockApi(page: Page, baseURL: string, departures?: () => Promise<S
 		if (url.origin !== baseURL) return route.abort();
 		const endpoint = url.pathname;
 		if (endpoint.startsWith('/tiles/') && endpoint.endsWith('.mvt')) {
-			requests.push({ endpoint: 'vector tiles' });
 			return route.fulfill({
 				contentType: 'application/vnd.mapbox-vector-tile',
 				body: ''
@@ -115,9 +116,9 @@ async function mockApi(page: Page, baseURL: string, departures?: () => Promise<S
 		const query = url.searchParams.get('text');
 		requests.push({ endpoint, ...(query === null ? {} : { query }) });
 		switch (endpoint) {
-			case '/api/v1/map/initial':
+			case mapInitialPath:
 				return route.fulfill({ json: { lat: 53.35, lon: -6.27, zoom: 14, serverConfig: {} } });
-			case '/api/v1/rentals':
+			case rentalsPath:
 				return route.fulfill({
 					json: { providerGroups: [], providers: [], stations: [], vehicles: [], zones: [] }
 				});
@@ -148,11 +149,11 @@ async function mockApi(page: Page, baseURL: string, departures?: () => Promise<S
 		return route.fulfill({ status: 501, json: { error: 'Missing benchmark fixture' } });
 	});
 	return {
-		take: (endpoints?: string[]) => {
+		take: (endpoints: string[]) => {
 			const counts: Record<string, number> = {};
 			const geocodes: string[] = [];
 			for (const { endpoint, query } of requests.splice(0)) {
-				if (endpoints && !endpoints.includes(endpoint)) continue;
+				if (!endpoints.includes(endpoint)) continue;
 				counts[endpoint] = (counts[endpoint] ?? 0) + 1;
 				if (query) geocodes.push(query);
 			}
@@ -291,33 +292,53 @@ for (const rows of [10, 100]) {
 test('map opening, pan and trip overlay', async ({ page, baseURL, isMobile }, info) => {
 	await page.clock.setFixedTime(new Date(at('09:50')));
 	const api = await mockApi(page, baseURL!);
-	const response = (path: string) =>
-		page.context().waitForEvent('response', (res) => isEndpoint(path)(res.request()));
-	await Promise.all([
-		response(stopsPath),
+	const completed = (path: string, matches: (request: Request) => boolean = () => true) =>
+		page
+			.context()
+			.waitForEvent('requestfinished', (request) => isEndpoint(path)(request) && matches(request));
+	const bounds = (request: Request) => {
+		const query = new URL(request.url()).searchParams;
+		return { min: query.get('min'), max: query.get('max') };
+	};
+	const sameBounds = (a: Request, b: Request) => {
+		const first = bounds(a);
+		const second = bounds(b);
+		return first.min === second.min && first.max === second.max;
+	};
+	const describe = async (request: Request) => ({
+		endpoint: new URL(request.url()).pathname,
+		status: (await request.response())?.status(),
+		...bounds(request)
+	});
+
+	const [initial, rentals, firstStops] = await Promise.all([
+		completed(mapInitialPath),
+		completed(rentalsPath),
+		completed(stopsPath),
 		(async () => {
 			await page.goto('/?language=en');
 			if (isMobile) await page.locator('button:has(.lucide-chevron-down)').first().click();
 		})()
 	]);
-	await page.waitForURL((url) => url.hash.startsWith('#14/'));
-	const mapPosition = new URL(page.url()).hash;
-	const opening = api.take();
-	const map = page.locator('canvas.maplibregl-canvas');
-	await map.focus();
-	await Promise.all([
-		page.waitForURL((url) => url.hash !== mapPosition),
+	await page.locator('canvas.maplibregl-canvas').focus();
+	const [pannedStops] = await Promise.all([
+		completed(stopsPath, (request) => !sameBounds(request, firstStops)),
 		page.keyboard.press('ArrowRight')
 	]);
-	const pan = api.take();
 	await page.screenshot({ path: info.outputPath('map.png'), animations: 'disabled', scale: 'css' });
 
 	await page.getByRole('button', { name: 'Stops', exact: true }).click();
-	await Promise.all([
-		response(tripsPath),
+	const [trips] = await Promise.all([
+		completed(tripsPath, (request) => sameBounds(request, pannedStops)),
 		page.getByText('Timetable: Transport Modes', { exact: true }).click()
 	]);
-	const overlay = api.take();
-	console.log(JSON.stringify({ viewport: info.project.name, opening, pan, overlay }));
+	console.log(
+		JSON.stringify({
+			viewport: info.project.name,
+			openingResponses: await Promise.all([initial, rentals, firstStops].map(describe)),
+			panResponse: await describe(pannedStops),
+			overlayResponse: await describe(trips)
+		})
+	);
 	expect(api.unexpected).toEqual([]);
 });
