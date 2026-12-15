@@ -1,7 +1,6 @@
 #include "motis/rt/stib_convert.h"
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <cmath>
 #include <limits>
@@ -12,8 +11,11 @@
 #include <vector>
 
 #include "nigiri/shapes_storage.h"
+#include "nigiri/timetable.h"
 #include "fmt/format.h"
+#include "geo/constants.h"
 #include "geo/latlng.h"
+#include "geo/rad_deg.h"
 #include "utl/verify.h"
 
 #include "motis/rt/stib_json.h"
@@ -36,6 +38,7 @@ struct raw_position {
 struct vehicle {
   raw_position position_;
   std::vector<stib_call> candidates_;
+  n::stop_idx_t sort_stop_;
 
   bool waiting() const {
     return position_.distance_ == 0.0 &&
@@ -177,54 +180,106 @@ struct mapped_position {
   std::optional<double> bearing_;
 };
 
-mapped_position walk(std::span<geo::latlng const> const leg, double metres) {
-  auto bearing = std::optional<double>{};
-  for (auto i = std::size_t{1U}; i < leg.size(); ++i) {
-    auto const from = leg[i - 1U];
-    auto const to = leg[i];
-    auto const length = geo::distance(from, to);
-    if (length <= 0.0) {
-      continue;
+constexpr auto kProjectionSlackMetres = 25.0;
+
+struct projection {
+  double offset_, error_squared_;
+};
+
+std::vector<double> project_stops(stib_schedule::projected_shape const& shape,
+                                  operator_schedule const& schedule,
+                                  operator_run const& run) {
+  auto offsets = std::vector<double>{};
+  offsets.reserve(run.calls_.size());
+  auto candidates = std::vector<projection>(shape.points_.size() - 1U);
+  auto start = std::size_t{0U};
+  for (auto const& call : run.calls_) {
+    auto const stop = schedule.coordinates(call.stop_);
+    auto const longitude_scale =
+        std::cos(geo::to_rad(stop.lat_)) * geo::kApproxDistanceLatDegrees;
+    auto closest = std::numeric_limits<double>::infinity();
+    for (auto i = start; i != candidates.size(); ++i) {
+      auto const from = shape.points_[i];
+      auto const to = shape.points_[i + 1U];
+      auto const [point, error] =
+          geo::approx_closest_on_segment(stop, from, to, longitude_scale);
+      auto const lat_span = to.lat_ - from.lat_;
+      auto const lng_span = to.lng_ - from.lng_;
+      auto fraction = 0.0;
+      if (std::abs(lat_span) >= std::abs(lng_span)) {
+        if (lat_span != 0.0) {
+          fraction = (point.lat_ - from.lat_) / lat_span;
+        }
+      } else {
+        fraction = (point.lng_ - from.lng_) / lng_span;
+      }
+      auto const offset =
+          std::lerp(shape.cumulative_[i], shape.cumulative_[i + 1U],
+                    std::clamp(fraction, 0.0, 1.0));
+      candidates[i] = {offset, error};
+      closest = std::min(closest, error);
     }
-    bearing = geo::bearing(from, to);
-    if (metres < length) {
-      auto const fraction = metres / length;
-      return {{std::lerp(from.lat_, to.lat_, fraction),
-               std::lerp(from.lng_, to.lng_, fraction)},
-              bearing};
+    if (!std::isfinite(closest)) {
+      return {};
     }
-    metres -= length;
+    // At a loop, take the earliest pass close to the stop rather than
+    // jumping forward to a slightly closer pass near the end of the shape.
+    auto const limit = std::sqrt(closest) + kProjectionSlackMetres;
+    while (candidates[start].error_squared_ > limit * limit) {
+      ++start;
+    }
+    auto const offset = candidates[start].offset_;
+    offsets.push_back(offsets.empty() ? offset
+                                      : std::max(offsets.back(), offset));
   }
-  return {leg.back(), bearing};
+  return offsets;
 }
 
-mapped_position locate_vehicle(operator_schedule const& schedule,
+mapped_position interpolate(geo::latlng const from,
+                            geo::latlng const to,
+                            double const length,
+                            double const offset) {
+  if (length <= 0.0) {
+    return {from, std::nullopt};
+  }
+  auto const fraction = std::clamp(offset / length, 0.0, 1.0);
+  return {{std::lerp(from.lat_, to.lat_, fraction),
+           std::lerp(from.lng_, to.lng_, fraction)},
+          geo::bearing(from, to)};
+}
+
+mapped_position locate_vehicle(stib_schedule const& schedule,
                                n::shapes_storage const* shapes,
                                stib_call const& at,
                                double const distance) {
   auto const& run = *at.run_;
   auto const has_next = at.index_ + 1U < run.calls_.size();
+  auto const& timetable = schedule.schedule_;
   if (run.calls_.size() == 1U) {
-    return {schedule.coordinates(run.calls_.front().stop_), std::nullopt};
+    return {timetable.coordinates(run.calls_.front().stop_), std::nullopt};
+  }
+  if (auto const* shape =
+          shapes == nullptr ? nullptr : schedule.project(*shapes, run);
+      shape != nullptr) {
+    auto const& cumulative = shape->cumulative_;
+    auto const end =
+        has_next ? shape->stops_[at.index_ + 1U] : cumulative.back();
+    auto const distance_along =
+        std::min(shape->stops_[at.index_] + std::max(0.0, distance), end);
+    auto const after = std::ranges::upper_bound(cumulative, distance_along);
+    auto const i =
+        std::min(static_cast<std::size_t>(after - cumulative.begin() - 1U),
+                 cumulative.size() - 2U);
+    return interpolate(shape->points_[i], shape->points_[i + 1U],
+                       cumulative[i + 1U] - cumulative[i],
+                       distance_along - cumulative[i]);
   }
   auto const start =
       static_cast<n::stop_idx_t>(has_next ? at.index_ : at.index_ - 1U);
-  auto const end = static_cast<n::stop_idx_t>(start + 2U);
-  auto const fallback =
-      std::array{schedule.coordinates(run.calls_[start].stop_),
-                 schedule.coordinates(run.calls_[start + 1U].stop_)};
-  auto const leg = shapes == nullptr
-                       ? std::span<geo::latlng const>{}
-                       : shapes->get_shape(run.trip_, n::interval{start, end});
-  auto const metres = has_next ? std::max(0.0, distance)
-                               : std::numeric_limits<double>::infinity();
-  if (leg.size() >= 2U) {
-    auto const location = walk(leg, metres);
-    if (location.bearing_) {
-      return location;
-    }
-  }
-  return walk(fallback, metres);
+  auto const from = timetable.coordinates(run.calls_[start].stop_);
+  auto const to = timetable.coordinates(run.calls_[start + 1U].stop_);
+  auto const length = geo::distance(from, to);
+  return interpolate(from, to, length, has_next ? distance : length);
 }
 
 void add_position(stib_schedule const& schedule,
@@ -245,7 +300,7 @@ void add_position(stib_schedule const& schedule,
     id = fmt::format("{}-{}", id, copies);
   }
   auto const location =
-      locate_vehicle(timetable, shapes, call, v.position_.distance_);
+      locate_vehicle(schedule, shapes, call, v.position_.distance_);
   auto* const entity = feed.add_entity();
   entity->set_id(id);
   auto* const position = entity->mutable_vehicle();
@@ -278,6 +333,36 @@ void add_position(stib_schedule const& schedule,
 }
 
 }  // namespace
+
+stib_schedule::projected_shape const* stib_schedule::project(
+    n::shapes_storage const& shapes, operator_run const& run) const {
+  if (shape_source_ != &shapes) {
+    projected_.clear();
+    shape_source_ = &shapes;
+  }
+  auto const [points, shape_idx] = shapes.get_shape_with_idx(run.trip_);
+  if (points.size() < 2U) {
+    return nullptr;
+  }
+  auto const [it, inserted] = projected_.try_emplace({shape_idx, pattern(run)});
+  auto& shape = it->second;
+  if (inserted) {
+    shape.points_ = points;
+    shape.cumulative_.reserve(points.size());
+    shape.cumulative_.push_back(0.0);
+    for (auto i = std::size_t{1U}; i != points.size(); ++i) {
+      auto const length = geo::distance(points[i - 1U], points[i]);
+      if (!std::isfinite(length)) {
+        return nullptr;
+      }
+      shape.cumulative_.push_back(shape.cumulative_.back() + length);
+    }
+    if (shape.cumulative_.back() > 0.0) {
+      shape.stops_ = project_stops(shape, schedule_, run);
+    }
+  }
+  return shape.stops_.empty() ? nullptr : &shape;
+}
 
 void stib_positions(stib_schedule const& schedule,
                     n::shapes_storage const* shapes,
@@ -319,8 +404,17 @@ void stib_positions(stib_schedule const& schedule,
         }
       }
       std::ranges::sort(termini);
+      // The first pattern in GTFS stop_times order supplies the stop index
+      // for ordering vehicles. A short working can appear earlier by time
+      // and number the same stop as the start of its trip.
+      auto const first_in_timetable =
+          std::ranges::min_element(candidates, {}, [&](stib_call const& call) {
+            return schedule.schedule_.tt_.trip_debug_[call.run_->trip_]
+                .line_number_from_;
+          });
+      auto const sort_stop = first_in_timetable->index_;
       groups[{line, std::move(termini), direction}].push_back(
-          {std::move(entry), std::move(candidates)});
+          {std::move(entry), std::move(candidates), sort_stop});
     }
   }
 
@@ -330,8 +424,7 @@ void stib_positions(stib_schedule const& schedule,
     // Let moving vehicles claim trips before vehicles waiting at their first
     // stop.
     std::ranges::stable_sort(vehicles, {}, [](auto const& v) {
-      return std::tuple{v.waiting(), v.candidates_.front().index_,
-                        v.position_.distance_};
+      return std::tuple{v.waiting(), v.sort_stop_, v.position_.distance_};
     });
     for (auto const& v : vehicles) {
       auto const* call = choose_trip(v, used, delays, now);

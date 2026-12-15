@@ -72,9 +72,10 @@ service_id,date,exception_type
 active,20261215,1
 )";
 
-n::timetable timetable(n::shapes_storage* shapes = nullptr) {
-  return n::loader::load({{"stib", kGtfs}}, {}, {kDay, kDay + date::days{2}},
-                         nullptr, shapes);
+n::timetable timetable(n::shapes_storage* shapes = nullptr,
+                       std::string_view const gtfs = kGtfs) {
+  return n::loader::load({{"stib", std::string{gtfs}}}, {},
+                         {kDay, kDay + date::days{2}}, nullptr, shapes);
 }
 
 rt::FeedMessage positions(stib_schedule& schedule,
@@ -131,6 +132,28 @@ TEST(stib_positions, uses_delays_for_trip_attribution) {
       positions(schedule, now, records, {{{*trip, kDay}, 12min}});
   ASSERT_EQ(1, delayed.entity_size());
   EXPECT_EQ("t0800", delayed.entity(0).vehicle().trip().trip_id());
+}
+
+TEST(stib_positions,
+     short_working_does_not_move_a_stop_forward_in_vehicle_order) {
+  auto gtfs = std::string{kGtfs};
+  gtfs.insert(gtfs.find("\n# stop_times.txt"),
+              "R10,active,short,Last stop,0,loop\n");
+  gtfs.insert(gtfs.find("\n# shapes.txt"),
+              "short,08:03:00,08:03:00,1002F,5\n"
+              "short,08:07:00,08:07:00,1003,8\n");
+  auto const tt = timetable(nullptr, gtfs);
+  auto schedule = stib_schedule{tt, n::source_idx_t{0}};
+  auto const feed = positions(schedule, kEight + 13min + 30s, R"(
+    [{"lineid":"10","vehiclepositions":[
+      {"pointId":1002,"directionId":"1003","distanceFromPoint":50},
+      {"pointId":1001,"directionId":"1003","distanceFromPoint":100}
+    ]}])");
+  ASSERT_EQ(2, feed.entity_size());
+  EXPECT_EQ("t0810", feed.entity(0).vehicle().trip().trip_id());
+  EXPECT_EQ("1002F", feed.entity(0).vehicle().stop_id());
+  EXPECT_EQ("t0800", feed.entity(1).vehicle().trip().trip_id());
+  EXPECT_EQ("1003", feed.entity(1).vehicle().stop_id());
 }
 
 TEST(stib_positions, uses_stop_coordinates_and_direction_without_a_trip) {
@@ -205,6 +228,81 @@ TEST(stib_positions, walks_the_loaded_shape_and_clamps_at_the_next_stop) {
   auto const& clamped = feed.entity(1).vehicle().position();
   EXPECT_NEAR(50.810, clamped.latitude(), 0.00001);
   EXPECT_NEAR(4.350, clamped.longitude(), 0.00001);
+}
+
+std::string gtfs_with_shape(std::string_view const vertices) {
+  auto gtfs = std::string{kGtfs};
+  auto const first = gtfs.find("loop,50.800,4.350,0");
+  auto const last = gtfs.find("# calendar_dates.txt", first);
+  gtfs.replace(first, last - first, vertices);
+  return gtfs;
+}
+
+TEST(stib_positions,
+     starts_between_shape_vertices_and_walks_past_the_last_stop) {
+  auto const directory = temporary_directory{};
+  auto shapes =
+      n::shapes_storage{directory.path_, cista::mmap::protection::WRITE};
+  auto const gtfs = gtfs_with_shape(R"(loop,50.795,4.350,0
+loop,50.805,4.350,1
+loop,50.815,4.350,2
+loop,50.825,4.350,3
+loop,50.825,4.350,4
+
+)");
+  auto const tt = timetable(&shapes, gtfs);
+  auto schedule = stib_schedule{tt, n::source_idx_t{0}};
+  auto const middles = positions(schedule, kEight + 12min, R"(
+    [{"lineid":"10","vehiclepositions":[
+      {"pointId":1001,"directionId":"1003","distanceFromPoint":200},
+      {"pointId":1001,"directionId":"1003","distanceFromPoint":9000}
+    ]}])",
+                                 {}, &shapes);
+  ASSERT_EQ(2, middles.entity_size());
+  EXPECT_NEAR(50.80180, middles.entity(0).vehicle().position().latitude(),
+              0.00001);
+  EXPECT_NEAR(50.81000, middles.entity(1).vehicle().position().latitude(),
+              0.00001);
+
+  auto const terminal = positions(schedule, kEight + 18min, R"(
+    [{"lineid":"10","vehiclepositions":[
+      {"pointId":1003,"directionId":"1003","distanceFromPoint":0},
+      {"pointId":1003,"directionId":"1003","distanceFromPoint":200},
+      {"pointId":1003,"directionId":"1003","distanceFromPoint":9000}
+    ]}])",
+                                  {}, &shapes);
+  ASSERT_EQ(3, terminal.entity_size());
+  EXPECT_NEAR(50.82000, terminal.entity(0).vehicle().position().latitude(),
+              0.00001);
+  EXPECT_NEAR(50.82180, terminal.entity(1).vehicle().position().latitude(),
+              0.00001);
+  EXPECT_NEAR(50.82500, terminal.entity(2).vehicle().position().latitude(),
+              0.00001);
+}
+
+TEST(stib_positions, favours_the_first_pass_near_a_stop_on_a_loop) {
+  auto const directory = temporary_directory{};
+  auto shapes =
+      n::shapes_storage{directory.path_, cista::mmap::protection::WRITE};
+  auto const gtfs = gtfs_with_shape(R"(loop,50.799,4.35025,0
+loop,50.805,4.35025,1
+loop,50.807,4.35500,2
+loop,50.800,4.35000,3
+loop,50.810,4.35000,4
+loop,50.820,4.35000,5
+
+)");
+  auto const tt = timetable(&shapes, gtfs);
+  auto schedule = stib_schedule{tt, n::source_idx_t{0}};
+  auto const feed = positions(schedule, kEight + 12min, R"(
+    [{"lineid":"10","vehiclepositions":[
+      {"pointId":1001,"directionId":"1003","distanceFromPoint":200}
+    ]}])",
+                              {}, &shapes);
+  ASSERT_EQ(1, feed.entity_size());
+  auto const& location = feed.entity(0).vehicle().position();
+  EXPECT_NEAR(50.80180, location.latitude(), 0.00001);
+  EXPECT_NEAR(4.35025, location.longitude(), 0.00001);
 }
 
 }  // namespace

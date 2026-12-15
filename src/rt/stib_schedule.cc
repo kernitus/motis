@@ -162,6 +162,7 @@ void stib_schedule::refresh(date::sys_seconds const now) {
   calls_.clear();
   headsigns_.clear();
   patterns_.clear();
+  projected_.clear();
 
   auto const& tt = schedule_.tt_;
   using pattern_key =

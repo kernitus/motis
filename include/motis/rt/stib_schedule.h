@@ -11,6 +11,10 @@
 
 #include "motis/rt/operator_schedule.h"
 
+namespace nigiri {
+struct shapes_storage;
+}
+
 namespace motis {
 
 std::string stib_normalise(std::string_view);
@@ -49,6 +53,16 @@ struct stib_schedule {
   std::span<std::string const> headsigns(operator_run const&) const;
   std::size_t pattern(operator_run const&) const;
 
+  struct projected_shape {
+    std::span<geo::latlng const> points_;
+    std::vector<double> cumulative_;
+    std::vector<double> stops_;
+  };
+
+  // The mapped shape storage must outlive the schedule's projected shapes.
+  projected_shape const* project(nigiri::shapes_storage const&,
+                                 operator_run const&) const;
+
   operator_schedule schedule_;
 
 private:
@@ -62,6 +76,10 @@ private:
   std::map<call_key, std::vector<stib_call>> calls_;
   std::map<nigiri::translation_idx_t, std::vector<std::string>> headsigns_;
   std::map<nigiri::trip_idx_t, std::size_t> patterns_;
+  mutable nigiri::shapes_storage const* shape_source_{nullptr};
+  mutable std::map<std::pair<nigiri::scoped_shape_idx_t, std::size_t>,
+                   projected_shape>
+      projected_;
 };
 
 }  // namespace motis
