@@ -28,7 +28,8 @@ struct stib_test_api {
     std::optional<std::chrono::seconds> retry_after_{};
   };
 
-  stib_poll_result run(stib_endpoint const endpoint) {
+  stib_poll_result run(stib_endpoint const endpoint,
+                       std::optional<native_interval> const interval = {}) {
     auto context = boost::asio::io_context{};
     auto const base =
         std::string{"https://stib.example.test/datasets/stibmivb/"};
@@ -49,9 +50,10 @@ struct stib_test_api {
           co_return feed_response{reply.status_, std::move(reply.body_),
                                   reply.retry_after_, kWall + elapsed};
         }};
-    auto const clock = stib_clock{[&]() { return now_; }};
+    auto const clock = native_clock{[&]() { return now_; }};
     auto completed = boost::asio::co_spawn(
-        context, poll_stib_endpoint(endpoint, base, permissions, fetch, clock),
+        context,
+        poll_stib_endpoint(endpoint, base, permissions, fetch, clock, interval),
         boost::asio::use_future);
     context.run();
     return completed.get();
@@ -159,6 +161,19 @@ TEST(stib_feed, next_poll_accounts_for_requests_even_if_retry_after_is_short) {
   auto const result = api.run(stib_endpoint::notices);
   EXPECT_FALSE(result.snapshot_.has_value());
   EXPECT_EQ(kStart + 1200s, result.next_);
+}
+
+TEST(stib_feed, accounts_for_each_page_using_the_configured_interval) {
+  auto api = stib_test_api{
+      .replies_ = {
+          {.body_ = R"({"total_count":2,"results":[{"lineid":"19"}]})"},
+          {.body_ = "", .status_ = 429U, .elapsed_ = 2s, .retry_after_ = 1s}}};
+  auto const result =
+      api.run(stib_endpoint::vehicles,
+              parse_native_poll_interval("22.75", "STIB_VEHICLES_INTERVAL"));
+  EXPECT_FALSE(result.snapshot_.has_value());
+  EXPECT_EQ(2U, result.requests_);
+  EXPECT_EQ(kStart + 45500ms, result.next_);
 }
 
 }  // namespace

@@ -61,11 +61,11 @@ constexpr auto kPositions = R"(
   </objTrainPositions>
 </ArrayOfObjTrainPositions>)";
 
-void poll(native_feed& feed) {
+native_feed::clock::time_point poll(native_feed& feed) {
   auto context = asio::io_context{};
   auto result = asio::co_spawn(context, feed.poll(), asio::use_future);
   context.run();
-  result.get();
+  return result.get();
 }
 
 TEST(native_feed, irishrail_expires_after_five_minutes_despite_fetch_failures) {
@@ -105,7 +105,7 @@ TEST(native_feed, irishrail_expires_after_five_minutes_despite_fetch_failures) {
   EXPECT_EQ(first_success, metrics.last_update_timestamp_.Value());
 
   poll(*feed);
-  EXPECT_THROW(poll(*feed), std::runtime_error);
+  EXPECT_NO_THROW(poll(*feed));
   EXPECT_EQ(1, feed->current(kReceived + 5min - 1s).entity_size());
   auto const& expired = feed->current(kReceived + 5min);
   EXPECT_TRUE(expired.IsInitialized());
@@ -122,6 +122,45 @@ TEST(native_feed, irishrail_expires_after_five_minutes_despite_fetch_failures) {
   EXPECT_EQ(2.0, metrics.updates_successful_.Value());
   EXPECT_EQ(2.0, metrics.updates_error_.Value());
   EXPECT_EQ(first_success + 360.0, metrics.last_update_timestamp_.Value());
+}
+
+TEST(native_feed, accepts_fractional_intervals_and_rejects_invalid_values) {
+  EXPECT_EQ(42500ms, parse_native_poll_interval("  +42.5  ", "TEST_INTERVAL"));
+  EXPECT_EQ(250ms, parse_native_poll_interval("2.5e-1", "TEST_INTERVAL"));
+  for (auto const* invalid :
+       {"", " ", "0", "-1", "nan", "inf", "9999999999999", "2ms", "+"}) {
+    EXPECT_THROW(parse_native_poll_interval(invalid, "TEST_INTERVAL"),
+                 std::invalid_argument);
+  }
+}
+
+TEST(native_feed, irishrail_uses_configured_interval_and_provider_retry) {
+  auto const tt =
+      nigiri::loader::load({{"ie", kGtfs}}, {}, {kDay, kDay + date::days{2}});
+  auto now = native_feed::clock::time_point{} + 1h;
+  auto attempt = 0U;
+  auto const feed = make_irishrail_feed(
+      tt, nigiri::source_idx_t{0U}, {.url_ = "https://example.test/positions"},
+      [&](std::string, headers_t const&, std::size_t,
+          std::chrono::seconds) -> asio::awaitable<feed_response> {
+        now += 1s;
+        switch (++attempt) {
+          case 1U: co_return feed_response{200U, kPositions, {}, kReceived};
+          case 2U: co_return feed_response{429U, {}, 30s, kReceived + 1min};
+          default: throw std::runtime_error{"transport failed"};
+        }
+      },
+      parse_native_poll_interval("12.5", "IRISHRAIL_INTERVAL"),
+      [&] { return now; });
+
+  auto const start = now;
+  auto const next = poll(*feed);
+  EXPECT_EQ(start + 12500ms, next);
+  now = next;
+  auto const after_refusal = poll(*feed);
+  EXPECT_EQ(next + 31s, after_refusal);
+  now = after_refusal;
+  EXPECT_EQ(after_refusal + 12500ms, poll(*feed));
 }
 
 }  // namespace

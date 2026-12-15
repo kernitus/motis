@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "boost/asio/awaitable.hpp"
 #include "nigiri/rt/gtfsrt_update.h"
@@ -32,6 +33,14 @@ struct feed_response {
 
 using native_fetch = std::function<boost::asio::awaitable<feed_response>(
     std::string, headers_t const&, std::size_t, std::chrono::seconds)>;
+using native_clock = std::function<std::chrono::steady_clock::time_point()>;
+using native_interval = std::chrono::steady_clock::duration;
+
+native_interval parse_native_poll_interval(std::string_view value,
+                                           std::string_view variable);
+native_interval native_poll_interval(char const* variable,
+                                     std::chrono::seconds fallback);
+native_interval irishrail_poll_interval();
 
 // The poller and the timetable update run on the same real-time io_context.
 // Only the latter writes to the real-time timetable. An in-flight HTTP request
@@ -72,6 +81,8 @@ std::shared_ptr<native_feed> make_irishrail_feed(
     nigiri::timetable const&,
     nigiri::source_idx_t,
     config::timetable::dataset::rt const&,
-    native_fetch transport = {});
+    native_fetch transport = {},
+    native_interval interval = irishrail_poll_interval(),
+    native_clock now = native_feed::clock::now);
 
 }  // namespace motis

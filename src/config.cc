@@ -19,6 +19,8 @@
 #include "rfl.hpp"
 #include "rfl/yaml.hpp"
 
+#include "motis/rt/stib_feed.h"
+
 namespace fs = std::filesystem;
 
 namespace motis {
@@ -222,6 +224,16 @@ void config::verify() const {
         utl::verify(native_protocols.contains(protocol::luas) ==
                         native_protocols.contains(protocol::nta),
                     "dataset {}: luas and nta must be configured together", id);
+        if (native_protocols.contains(protocol::irishrail)) {
+          irishrail_poll_interval();
+        }
+        if (native_protocols.contains(protocol::stib)) {
+          for (auto const endpoint :
+               {stib_endpoint::waiting, stib_endpoint::vehicles,
+                stib_endpoint::notices}) {
+            stib_poll_interval(endpoint);
+          }
+        }
       }
     }
   }

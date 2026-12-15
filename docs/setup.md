@@ -348,7 +348,9 @@ MOTIS supports multiple protocols for real time feeds. This section shows a list
 
 These four operator protocols require HTTPS URLs without user information, queries or fragments. Put API keys in the private configuration under `headers`. The runtime reads the CA bundle at `/etc/ssl/certs/ca-certificates.crt`. To use another trusted bundle, set `SSL_CERT_FILE` to its absolute path and restart the server. Use `incremental_rt_update: false` for `nta`, `luas` and `stib`. Import the timetable with the same feed configuration used by the server so that Nigiri retains the service IDs and event seconds used for matching. Keep NTA alerts and vehicle positions on `gtfsrt`.
 
-Luas, Irish Rail and STIB poll independently. Each timetable update applies the latest complete snapshots. For these three protocols, `dump_rt` saves the converted GTFS-RT messages. Canned replay uses these messages without contacting the operators.
+Leave `merge_dupes_intra_src` and `merge_dupes_inter_src` disabled for native matching. A merged transport can have different scheduled minutes from the original trip.
+
+Luas, Irish Rail and STIB poll independently. The server reads polling intervals in seconds from `IRISHRAIL_INTERVAL` (default 30), `STIB_WAITING_INTERVAL` (40), `STIB_VEHICLES_INTERVAL` (40) and `STIB_NOTICES_INTERVAL` (600). Use positive finite values. STIB charges one interval per requested page. Each timetable update applies the latest complete snapshots. For these three protocols, `dump_rt` saves the converted GTFS-RT messages. Canned replay uses these messages without contacting the operators.
 
 ## Per-feed update intervals
 

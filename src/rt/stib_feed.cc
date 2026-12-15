@@ -28,7 +28,8 @@ constexpr auto kHttpTimeout = 10s;
 
 struct endpoint_settings {
   std::string_view path_;
-  std::chrono::seconds interval_;
+  char const* interval_variable_;
+  std::chrono::seconds default_interval_;
   std::string_view key_;
   std::string_view second_key_;
 };
@@ -36,11 +37,14 @@ struct endpoint_settings {
 endpoint_settings settings(stib_endpoint const endpoint) {
   switch (endpoint) {
     case stib_endpoint::waiting:
-      return {"rt/WaitingTimes", 40s, "pointid", "lineid"};
+      return {"rt/WaitingTimes", "STIB_WAITING_INTERVAL", 40s, "pointid",
+              "lineid"};
     case stib_endpoint::vehicles:
-      return {"rt/VehiclePositions", 40s, "lineid", {}};
+      return {
+          "rt/VehiclePositions", "STIB_VEHICLES_INTERVAL", 40s, "lineid", {}};
     case stib_endpoint::notices:
-      return {"rt/TravellersInformation", 600s, "id", {}};
+      return {
+          "rt/TravellersInformation", "STIB_NOTICES_INTERVAL", 600s, "id", {}};
   }
   std::unreachable();
 }
@@ -75,8 +79,14 @@ std::optional<std::uint64_t> record_count(json::object const& document) {
 using update = void (stib_converter::*)(json::array const&, date::sys_seconds);
 
 struct endpoint_state {
+  endpoint_state(stib_endpoint const endpoint, update const convert)
+      : endpoint_{endpoint},
+        convert_{convert},
+        interval_{stib_poll_interval(endpoint)} {}
+
   stib_endpoint endpoint_;
   update convert_;
+  native_interval interval_;
   native_feed::clock::time_point next_{};
   std::uint64_t shortfall_{};
   unsigned requests_{};
@@ -109,10 +119,12 @@ struct stib_feed final : native_feed {
       }
       next_summary_ = now + 1h;
     }
-    co_return std::min_element(
-        endpoints_.begin(), endpoints_.end(),
-        [](auto const& a, auto const& b) { return a.next_ < b.next_; })
-        ->next_;
+    auto const first = std::min_element(endpoints_.begin(), endpoints_.end(),
+                                        [](auto const& a, auto const& b) {
+                                          return a.next_ < b.next_;
+                                        })
+                           ->next_;
+    co_return std::max(first, now + 1s);
   }
 
   transit_realtime::FeedMessage const& current(date::sys_seconds now) override {
@@ -126,9 +138,10 @@ private:
                std::size_t body_limit, std::chrono::seconds timeout) {
           return fetch(std::move(url), headers, body_limit, timeout);
         }};
-    static auto const now = stib_clock{clock::now};
-    auto const result = co_await poll_stib_endpoint(
-        endpoint.endpoint_, base_url_, headers_, fetcher, now);
+    static auto const now = native_clock{clock::now};
+    auto const result =
+        co_await poll_stib_endpoint(endpoint.endpoint_, base_url_, headers_,
+                                    fetcher, now, endpoint.interval_);
     auto const path = settings(endpoint.endpoint_).path_;
     endpoint.next_ = result.next_;
     endpoint.requests_ += result.requests_;
@@ -175,13 +188,21 @@ private:
 
 }  // namespace
 
+native_interval stib_poll_interval(stib_endpoint const endpoint) {
+  auto const config = settings(endpoint);
+  return native_poll_interval(config.interval_variable_,
+                              config.default_interval_);
+}
+
 asio::awaitable<stib_poll_result> poll_stib_endpoint(
     stib_endpoint const endpoint,
     std::string const& base_url,
     headers_t const& headers,
     stib_fetch const& fetch,
-    stib_clock const& now) {
+    native_clock const& now,
+    std::optional<native_interval> const interval) {
   auto const config = settings(endpoint);
+  auto const cadence = interval.value_or(config.default_interval_);
   auto const start = now();
   auto const path = fmt::format(
       "{}/{}",
@@ -250,8 +271,7 @@ asio::awaitable<stib_poll_result> poll_stib_endpoint(
   } catch (std::exception const&) {
     // Keep serving the last successful snapshot when any page fails.
   }
-  result.next_ =
-      std::max(result.next_, start + result.requests_ * config.interval_);
+  result.next_ = std::max(result.next_, start + result.requests_ * cadence);
   co_return result;
 }
 
