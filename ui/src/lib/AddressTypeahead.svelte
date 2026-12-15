@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { Combobox } from 'bits-ui';
 	import { geocode, type LocationType, type Match, type Mode } from '@motis-project/motis-client';
 	import { MapPinHouse as House, MapPin as Place, Trash2 } from '@lucide/svelte';
@@ -47,6 +48,14 @@
 	let inputValue = $state('');
 	let match = $state('');
 	let open = $state(false);
+	let lookupTimer: ReturnType<typeof setTimeout>;
+	let lookupGeneration = 0;
+
+	const cancelLookup = () => {
+		clearTimeout(lookupTimer);
+		lookupGeneration++;
+	};
+	onDestroy(cancelLookup);
 
 	const historyForType = () => {
 		const locations = getHistoryLocations();
@@ -73,6 +82,7 @@
 
 	const restoreSelectedLabel = () => {
 		if (!inputValue && selected?.label) {
+			cancelLookup();
 			inputValue = selected.label;
 		}
 	};
@@ -109,8 +119,7 @@
 		return displayArea ? match.name + ', ' + displayArea : match.name;
 	};
 
-	const updateGuesses = async () => {
-		const text = inputValue;
+	const updateGuesses = async (text: string, generation: number) => {
 		const coord = parseCoordinatesToLocation(text);
 		if (coord) {
 			selected = coord;
@@ -130,12 +139,13 @@
 				type: type ? [type] : undefined
 			}
 		});
+		// Editing away and back can leave an older request for the same text.
+		if (generation !== lookupGeneration) {
+			return;
+		}
 		if (error) {
 			console.error('TYPEAHEAD ERROR: ', error);
 			return;
-		}
-		if (text !== inputValue) {
-			return; // input changed while waiting for the response
 		}
 		items = matches!.map((match: Match): Location => {
 			return {
@@ -143,6 +153,16 @@
 				match
 			};
 		});
+	};
+
+	const editInput = (e: Event) => {
+		cancelLookup();
+		const text = (e.currentTarget as HTMLInputElement).value;
+		inputValue = text;
+		if (text) {
+			const generation = lookupGeneration;
+			lookupTimer = setTimeout(() => updateGuesses(text, generation), 150);
+		}
 	};
 
 	// Each suggestion's value starts with the number of choices made so far, so
@@ -158,6 +178,7 @@
 	};
 
 	$effect(() => {
+		cancelLookup();
 		if (selected) {
 			match = JSON.stringify(selected.match);
 			inputValue = selected.label!;
@@ -171,12 +192,8 @@
 		}
 	});
 
-	let timer: ReturnType<typeof setTimeout>;
 	$effect(() => {
-		clearTimeout(timer);
-		if (inputValue) {
-			timer = setTimeout(updateGuesses, 150);
-		} else {
+		if (!inputValue) {
 			items = historyForType();
 		}
 	});
@@ -203,10 +220,13 @@
 	onOpenChange={(o: boolean) => {
 		if (!o) {
 			restoreSelectedLabel();
+		} else if (!items.length && inputValue === selected?.label) {
+			items = historyForType();
 		}
 	}}
 	onValueChange={(e: string) => {
 		if (e) {
+			cancelLookup();
 			picks++;
 			selected = deserialize(e);
 			inputValue = selected.label!;
@@ -228,7 +248,7 @@
 				className
 			)}
 			autocomplete="off"
-			oninput={(e: Event) => (inputValue = (e.currentTarget as HTMLInputElement).value)}
+			oninput={editInput}
 			onfocus={() => {
 				if (!inputValue) {
 					open = true;
@@ -236,6 +256,7 @@
 			}}
 			onpointerdown={() => {
 				if (!open) {
+					cancelLookup();
 					inputValue = '';
 					open = true;
 				}

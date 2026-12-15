@@ -8,6 +8,40 @@ const cross = { name: 'Market Cross', stopId: 'test_market_cross', tz, lat: 53.3
 const isDepartures = (r: Request) => new URL(r.url()).pathname === '/api/v6/stoptimes';
 const params = (r: Request) => new URL(r.url()).searchParams;
 
+type GeocodeTrace = { requests: string[]; completed: number };
+type TestWindow = Window & { geocodeTrace: GeocodeTrace };
+
+async function observeGeocodes(page: Page) {
+	await page.addInitScript(() => {
+		const trace: GeocodeTrace = { requests: [], completed: 0 };
+		(window as unknown as TestWindow).geocodeTrace = trace;
+		const fetch = window.fetch;
+		window.fetch = async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : input, location.href);
+			if (url.pathname !== '/api/v1/geocode') return fetch(input, init);
+			trace.requests.push(url.searchParams.get('text')!);
+			const response = await fetch(input, init);
+			const json = response.json.bind(response);
+			response.json = async () => {
+				const body = await json();
+				// The message task runs after the client consumes the JSON and
+				// Svelte applies its pending updates.
+				const channel = new MessageChannel();
+				channel.port1.onmessage = () => {
+					trace.completed++;
+					window.dispatchEvent(new Event('test-geocode-completed'));
+					channel.port1.close();
+					channel.port2.close();
+				};
+				channel.port2.postMessage(null);
+				return body;
+			};
+			return response;
+		};
+	});
+	return () => page.evaluate(() => (window as unknown as TestWindow).geocodeTrace.requests);
+}
+
 test.use({
 	viewport: { width: 1440, height: 900 },
 	timezoneId: tz,
@@ -15,6 +49,7 @@ test.use({
 });
 
 test('the stop named in the departures field can always be shown again', async ({ page }) => {
+	const geocodes = await observeGeocodes(page);
 	await page.clock.install({ time: new Date(at('09:50')) });
 	await page.clock.pauseAt(new Date('2026-12-10T09:50:30Z'));
 	await page.route('**/api/v1/map/initial', (route) =>
@@ -87,6 +122,8 @@ test('the stop named in the departures field can always be shown again', async (
 	await page.getByRole('tab', { name: 'Departures' }).click();
 	await chooseStop(page);
 	await expect(board).toBeVisible();
+	await page.clock.runFor(150);
+	expect(await geocodes()).toEqual(['Harbour']);
 
 	// Closed, the field still names the stop, and choosing it again shows it.
 	await close();
@@ -123,6 +160,96 @@ test('the stop named in the departures field can always be shown again', async (
 	await expect(board).toBeVisible();
 	await expect(stopField).toHaveValue('Harbour Gate');
 	await expect(timeField).toHaveValue('2026-12-10T09:50');
+	await page.clock.runFor(150);
+	expect(await geocodes()).toEqual(['Harbour', 'Harbour']);
+
+	await page.reload();
+	await expect(board).toBeVisible();
+	await expect(stopField).toHaveValue('Harbour Gate');
+	await page.clock.runFor(150);
+	expect(await geocodes()).toEqual([]);
+	await stopField.click();
+	await expect(page.getByRole('option', { name: /Harbour Gate/ })).toBeVisible();
+	await stopField.press('Escape');
+	await expect(stopField).toHaveValue('Harbour Gate');
+	await page.clock.runFor(150);
+	expect(await geocodes()).toEqual([]);
+
+	// Deliberately entering the selected label still offers matching stops.
+	await stopField.click();
+	await stopField.fill('Harbour Gate');
+	await page.clock.runFor(150);
+	await expect(page.getByRole('option', { name: /Harbour Gate/ })).toBeVisible();
+	expect(await geocodes()).toEqual(['Harbour Gate']);
+});
+
+test('an earlier geocode cannot replace results after editing away and back', async ({ page }) => {
+	const geocodes = await observeGeocodes(page);
+	await page.clock.install({ time: new Date(at('09:50')) });
+	await page.clock.pauseAt(new Date(at('09:51')));
+	await page.route('**/api/v1/map/initial', (route) =>
+		route.fulfill({ json: { lat: 53.35, lon: -6.27, zoom: 14, serverConfig: {} } })
+	);
+	await page.route('**/tiles/**/*.mvt', (route) => route.fulfill({ body: Buffer.alloc(0) }));
+	await page.route('**/api/v1/rentals**', (route) =>
+		route.fulfill({
+			json: { providerGroups: [], providers: [], stations: [], vehicles: [], zones: [] }
+		})
+	);
+	const first = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	let calls = 0;
+	await page.route('**/api/v1/geocode?*', async (route) => {
+		const request = ++calls;
+		if (request === 1) {
+			first.resolve();
+			await release.promise;
+		}
+		const stop = request === 1 ? cross : gate;
+		await route.fulfill({
+			json: [
+				{
+					type: 'STOP',
+					id: stop.stopId,
+					name: stop.name,
+					lat: stop.lat,
+					lon: stop.lon,
+					level: 0,
+					areas: [],
+					tokens: [],
+					score: 1
+				}
+			]
+		});
+	});
+
+	await page.goto('/?language=en');
+	await page.getByRole('tab', { name: 'Departures' }).click();
+	const field = page.getByRole('tabpanel').getByPlaceholder('From');
+	await field.fill('Harbour');
+	await page.clock.runFor(150);
+	await first.promise;
+	await field.fill('Market');
+	await field.fill('Harbour');
+	await page.clock.runFor(150);
+	await expect(page.getByRole('option', { name: /Harbour Gate/ })).toBeVisible();
+	release.resolve();
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				const complete = () => {
+					if ((window as unknown as TestWindow).geocodeTrace.completed === 2) {
+						window.removeEventListener('test-geocode-completed', complete);
+						resolve();
+					}
+				};
+				window.addEventListener('test-geocode-completed', complete);
+				complete();
+			})
+	);
+	await expect(page.getByRole('option', { name: /Harbour Gate/ })).toBeVisible();
+	await expect(page.getByRole('option', { name: /Market Cross/ })).toHaveCount(0);
+	expect(await geocodes()).toEqual(['Harbour', 'Harbour']);
 });
 
 test('a board a trip was opened from is shown again at its time on going back to the tab, and closing it stays on the tab', async ({
