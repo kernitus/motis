@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <map>
 #include <string>
 
@@ -34,6 +35,14 @@ boost::asio::awaitable<http_response> http_GET(
     std::map<std::string, std::string> const& headers,
     std::chrono::seconds timeout,
     std::optional<proxy> const& = std::nullopt);
+
+// Fetches one HTTPS response with certificate verification. The caller handles
+// HTTP status and Retry-After. The body limit applies before decompression.
+boost::asio::awaitable<http_response> http_feed_GET(
+    boost::urls::url,
+    std::map<std::string, std::string> const& headers,
+    std::chrono::seconds timeout,
+    std::size_t body_limit);
 
 boost::asio::awaitable<http_response> http_POST(
     boost::urls::url,
@@ -69,5 +78,6 @@ boost::asio::awaitable<void> http_CONNECT(Stream& stream,
 }
 
 std::string get_http_body(http_response const&);
+std::string get_http_body(http_response const&, std::size_t limit);
 
 }  // namespace motis

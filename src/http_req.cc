@@ -1,5 +1,7 @@
 #include "motis/http_req.h"
 
+#include <array>
+
 #include "boost/asio/awaitable.hpp"
 #include "boost/asio/cancel_after.hpp"
 #include "boost/asio/co_spawn.hpp"
@@ -27,11 +29,11 @@ namespace asio = boost::asio;
 namespace ssl = asio::ssl;
 
 template <typename Stream>
-asio::awaitable<http_response> req(
-    Stream&&,
-    boost::urls::url const&,
-    std::map<std::string, std::string> const&,
-    std::optional<std::string> const& body = std::nullopt);
+asio::awaitable<http_response> req(Stream&&,
+                                   boost::urls::url const&,
+                                   std::map<std::string, std::string> const&,
+                                   std::optional<std::string> const& body,
+                                   std::size_t body_limit = kBodySizeLimit);
 
 asio::awaitable<http_response> req_no_tls(
     boost::urls::url const& url,
@@ -60,10 +62,12 @@ asio::awaitable<http_response> req_tls(
     std::map<std::string, std::string> const& headers,
     std::optional<std::string> const& body,
     std::chrono::seconds const timeout,
-    std::optional<proxy> const& proxy) {
+    std::optional<proxy> const& proxy,
+    bool const verify_peer = false,
+    std::size_t const body_limit = kBodySizeLimit) {
   auto ssl_ctx = ssl::context{ssl::context::tls_client};
   ssl_ctx.set_default_verify_paths();
-  ssl_ctx.set_verify_mode(ssl::verify_none);
+  ssl_ctx.set_verify_mode(verify_peer ? ssl::verify_peer : ssl::verify_none);
   ssl_ctx.set_options(ssl::context::default_workarounds |
                       ssl::context::single_dh_use);
 
@@ -73,6 +77,9 @@ asio::awaitable<http_response> req_tls(
 
   auto const target_port = std::string{url.has_port() ? url.port() : "443"};
   auto const target_host = url.host();
+  if (verify_peer) {
+    stream.set_verify_callback(ssl::host_name_verification{target_host});
+  }
 
   auto const results = co_await resolver.async_resolve(
       proxy ? proxy->host_ : target_host, proxy ? proxy->port_ : target_port,
@@ -93,7 +100,7 @@ asio::awaitable<http_response> req_tls(
   }
 
   co_await stream.async_handshake(ssl::stream_base::client);
-  co_return co_await req(std::move(stream), url, headers, body);
+  co_return co_await req(std::move(stream), url, headers, body, body_limit);
 }
 
 template <typename Stream>
@@ -101,7 +108,8 @@ asio::awaitable<http_response> req(
     Stream&& stream,
     boost::urls::url const& url,
     std::map<std::string, std::string> const& headers,
-    std::optional<std::string> const& body) {
+    std::optional<std::string> const& body,
+    std::size_t const body_limit) {
   auto req = http::request<http::string_body>{
       body ? http::verb::post : http::verb::get, url.encoded_target(), 11};
   req.set(http::field::host, url.host());
@@ -120,7 +128,7 @@ asio::awaitable<http_response> req(
 
   auto p = http::response_parser<http::dynamic_body>{};
   p.eager(true);
-  p.body_limit(kBodySizeLimit);
+  p.body_limit(body_limit);
 
   auto buffer = beast::flat_buffer{};
   co_await http::async_read(stream, buffer, p);
@@ -154,6 +162,21 @@ asio::awaitable<http::response<http::dynamic_body>> http_GET(
   }
   throw utl::fail(R"(too many redirects: "{}", latest="{}")",
                   fmt::streamed(url), fmt::streamed(next_url));
+}
+
+asio::awaitable<http_response> http_feed_GET(
+    boost::urls::url url,
+    std::map<std::string, std::string> const& headers,
+    std::chrono::seconds const timeout,
+    std::size_t const body_limit) {
+  auto const host = url.host();
+  utl::verify_silent<std::invalid_argument>(
+      url.scheme_id() == boost::urls::scheme::https && !host.empty() &&
+          host.find('\0') == std::string::npos && !url.has_userinfo() &&
+          !url.has_fragment(),
+      "live feed URL requires an HTTPS host without user info or a fragment");
+  co_return co_await req_tls(url, headers, std::nullopt, timeout, std::nullopt,
+                             /*verify_peer=*/true, body_limit);
 }
 
 asio::awaitable<http::response<http::dynamic_body>> http_POST(
@@ -194,6 +217,35 @@ std::string get_http_body(http_response const& res) {
     body = os.str();
   }
   return body;
+}
+
+std::string get_http_body(http_response const& res, std::size_t const limit) {
+  utl::verify_silent<std::length_error>(res.body().size() <= limit,
+                                        "live feed exceeds body limit");
+  auto const encoding = res[http::field::content_encoding];
+  utl::verify_silent(res.count(http::field::content_encoding) <= 1U,
+                     "live feed has several content encodings");
+  if (encoding.empty() || beast::iequals(encoding, "identity")) {
+    return beast::buffers_to_string(res.body().data());
+  }
+  utl::verify_silent(beast::iequals(encoding, "gzip"),
+                     "unsupported live feed content encoding");
+  auto const body = beast::buffers_to_string(res.body().data());
+  auto input = boost::iostreams::filtering_istream{};
+  input.push(boost::iostreams::gzip_decompressor{});
+  input.push(boost::iostreams::array_source{body.data(), body.size()});
+  input.exceptions(std::ios::badbit);
+  auto decoded = std::string{};
+  auto buffer = std::array<char, 8192>{};
+  while (input) {
+    input.read(buffer.data(), buffer.size());
+    auto const size = static_cast<std::size_t>(input.gcount());
+    utl::verify_silent<std::length_error>(
+        size <= limit - decoded.size(),
+        "expanded live feed exceeds body limit");
+    decoded.append(buffer.data(), size);
+  }
+  return decoded;
 }
 
 }  // namespace motis
