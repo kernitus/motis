@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <locale>
+#include <map>
 #include <sstream>
 
 #include "boost/url/url.hpp"
@@ -161,18 +162,22 @@ private:
     auto const captured = wall_now();
     requests_.requested(clock::now());
     ++attempts_;
+    auto received = false;
     try {
       auto const reply = co_await fetch(std::string{url.buffer()}, headers_,
                                         kResponseLimit, kTimeout);
       if (reply.status_ == 200U) {
+        received = true;
         boards_.insert_or_assign(code,
                                  parse_luas_board(reply.body_, code, captured));
         ++responses_;
         requests_.succeeded();
       } else {
+        ++http_errors_[reply.status_];
         requests_.refused(clock::now(), reply.status_, reply.retry_after_);
       }
     } catch (std::exception const&) {
+      ++(received ? invalid_ : transport_errors_);
       requests_.failed(clock::now());
     }
   }
@@ -198,12 +203,34 @@ private:
     if (!next_summary_) {
       next_summary_ = steady_now + 90s;
     } else if (steady_now >= *next_summary_) {
+      auto red = 0U;
+      auto green = 0U;
+      auto forecasts = std::size_t{};
+      for (auto const& [code, board] : boards_) {
+        if (board.observed_ > now || now - board.observed_ > kLuasBoardAge) {
+          continue;
+        }
+        auto const line = network_.line(code);
+        red += line == "RED";
+        green += line == "GREEN";
+        for (auto const& calls : board.calls_) {
+          forecasts += calls.size();
+        }
+      }
       nigiri::log(nigiri::log_lvl::info, "motis.rt",
-                  "Luas forecasts at {} of {} stops, {} trip updates, {} "
-                  "successful requests out of {}",
-                  fresh, network_.stops().size(), latest_.entity_size(),
-                  responses_, attempts_);
-      attempts_ = responses_ = 0U;
+                  "Luas forecasts at {} of {} stops ({} Red, {} Green), "
+                  "{} forecasts, {} trip updates, {} "
+                  "successful requests out of {}, {} invalid responses, "
+                  "{} transport errors",
+                  fresh, network_.stops().size(), red, green, forecasts,
+                  latest_.entity_size(), responses_, attempts_, invalid_,
+                  transport_errors_);
+      for (auto const& [status, count] : http_errors_) {
+        nigiri::log(nigiri::log_lvl::info, "motis.rt",
+                    "Luas HTTP {}: {} responses", status, count);
+      }
+      http_errors_.clear();
+      attempts_ = responses_ = invalid_ = transport_errors_ = 0U;
       next_summary_ = steady_now + 1h;
     }
   }
@@ -223,6 +250,9 @@ private:
   transit_realtime::FeedMessage empty_;
   unsigned attempts_{};
   unsigned responses_{};
+  unsigned invalid_{};
+  unsigned transport_errors_{};
+  std::map<unsigned, unsigned> http_errors_;
 };
 
 }  // namespace

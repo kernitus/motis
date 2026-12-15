@@ -1,6 +1,7 @@
 #include "motis/rt/irishrail.h"
 
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <locale>
 #include <map>
@@ -91,9 +92,7 @@ std::optional<date::sys_days> service_day(std::string_view const text) {
   return day;
 }
 
-std::optional<double> coordinate(std::string_view text,
-                                 double const low,
-                                 double const high) {
+std::optional<double> coordinate(std::string_view text) {
   if (text.starts_with('+')) {
     text.remove_prefix(1U);
   }
@@ -103,7 +102,7 @@ std::optional<double> coordinate(std::string_view text,
   auto value = 0.0;
   auto const end = text.data() + text.size();
   auto const [last, error] = std::from_chars(text.data(), end, value);
-  if (last != end || error != std::errc{} || !(value >= low && value <= high)) {
+  if (last != end || error != std::errc{} || !std::isfinite(value)) {
     return std::nullopt;
   }
   return value;
@@ -145,7 +144,9 @@ irishrail::irishrail(n::timetable const& tt, n::source_idx_t const src)
 }
 
 transit_realtime::FeedMessage irishrail::convert(
-    std::string_view const xml, date::sys_seconds const fetched_at) const {
+    std::string_view const xml,
+    date::sys_seconds const fetched_at,
+    irishrail_report* const report) const {
   utl::verify(xml.size() <= kMaxBody, "Irish Rail response exceeds size limit");
   auto doc = pugi::xml_document{};
   auto const parsed = doc.load_buffer(
@@ -159,20 +160,27 @@ transit_realtime::FeedMessage irishrail::convert(
   auto const today = date::sys_days{
       date::floor<date::days>(dublin->to_local(fetched_at)).time_since_epoch()};
   auto const previous = today - date::days{1};
+  struct train_report {
+    pugi::xml_node row_;
+    unsigned copies_{1U};
+  };
+  auto counts = irishrail_report{};
   auto rows =
-      std::map<std::pair<std::string_view, date::sys_days>, pugi::xml_node>{};
+      std::map<std::pair<std::string_view, date::sys_days>, train_report>{};
   for (auto const row : root.children()) {
     if (!is_element(row, "objTrainPositions")) {
       continue;
     }
     auto const code = field(row, "TrainCode");
     auto const day = service_day(field(row, "TrainDate"));
-    if (!by_code_.contains(code) || (day != today && day != previous)) {
+    if (code.empty() || !day) {
+      ++counts.bad_record_;
       continue;
     }
-    auto const [stored, inserted] = rows.try_emplace({code, *day}, row);
+    auto const [stored, inserted] =
+        rows.try_emplace({code, *day}, train_report{row});
     if (!inserted) {
-      stored->second = {};
+      ++stored->second.copies_;
     }
   }
 
@@ -184,18 +192,52 @@ transit_realtime::FeedMessage irishrail::convert(
   header->set_timestamp(stamp);
 
   auto const& routes = tt_.route_ids_[src_];
-  for (auto const& [key, row] : rows) {
-    if (!row || field(row, "TrainStatus") != "R") {
+  for (auto const& [key, reported] : rows) {
+    if (reported.copies_ > 1U) {
+      counts.duplicate_ += reported.copies_;
       continue;
     }
-    auto const lat = coordinate(field(row, "TrainLatitude"), 51.3, 55.5);
-    auto const lon = coordinate(field(row, "TrainLongitude"), -10.7, -5.3);
+    auto const row = reported.row_;
+    auto const status = field(row, "TrainStatus");
+    if (status != "R") {
+      if (status == "N") {
+        ++counts.status_n_;
+      } else if (status == "T") {
+        ++counts.status_t_;
+      } else if (status.empty()) {
+        ++counts.status_missing_;
+      } else {
+        ++counts.status_other_;
+      }
+      continue;
+    }
+    auto const lat = coordinate(field(row, "TrainLatitude"));
+    auto const lon = coordinate(field(row, "TrainLongitude"));
     if (!lat || !lon) {
+      ++counts.bad_record_;
+      continue;
+    }
+    if (*lat == 0.0 || *lon == 0.0) {
+      ++counts.zero_coordinates_;
+      continue;
+    }
+    if (*lat < 51.3 || *lat > 55.5 || *lon < -10.7 || *lon > -5.3) {
+      ++counts.outside_ireland_;
       continue;
     }
     auto const& [code, day] = key;
+    if (day != today && day != previous) {
+      ++counts.outside_service_day_;
+      continue;
+    }
+    auto const candidates = by_code_.find(code);
+    if (candidates == by_code_.end()) {
+      ++counts.unknown_train_;
+      continue;
+    }
     auto matched = std::optional<n::trip_idx_t>{};
-    for (auto const trip : by_code_.at(code)) {
+    auto ambiguous = false;
+    for (auto const trip : candidates->second) {
       auto active = false;
       n::rt::resolve_trip(today, tt_, trip, day, std::nullopt,
                           [&](n::rt::run const&, n::trip_idx_t) {
@@ -204,13 +246,18 @@ transit_realtime::FeedMessage irishrail::convert(
                           });
       if (active) {
         if (matched.has_value()) {
-          matched.reset();
+          ambiguous = true;
           break;
         }
         matched = trip;
       }
     }
+    if (ambiguous) {
+      ++counts.ambiguous_trip_;
+      continue;
+    }
     if (!matched) {
+      ++counts.inactive_trip_;
       continue;
     }
     auto const trip = *matched;
@@ -230,6 +277,10 @@ transit_realtime::FeedMessage irishrail::convert(
     vehicle->mutable_position()->set_longitude(static_cast<float>(*lon));
     vehicle->mutable_vehicle()->set_id(code);
     vehicle->mutable_vehicle()->set_label(code);
+    ++counts.positions_;
+  }
+  if (report != nullptr) {
+    *report = counts;
   }
   return feed;
 }

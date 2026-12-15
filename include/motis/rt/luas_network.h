@@ -61,11 +61,17 @@ private:
       stop_by_platform_;
 };
 
+struct luas_filter_counts {
+  unsigned removed_{};
+  unsigned conflicting_route_{};
+  unsigned unresolved_route_{};
+};
+
 struct luas_filter {
   luas_filter(nigiri::timetable const&, nigiri::source_idx_t);
 
   // Remove Luas TripUpdates while preserving other payloads in mixed entities.
-  unsigned remove(transit_realtime::FeedMessage&) const;
+  luas_filter_counts remove(transit_realtime::FeedMessage&) const;
 
 private:
   std::unordered_set<std::string_view> route_ids_;

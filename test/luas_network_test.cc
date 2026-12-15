@@ -147,14 +147,22 @@ TEST(luas_filter, keeps_non_luas_updates_and_other_entity_payloads) {
   make_update("bus", "bus", "bus_r");
   make_update("known_luas_trip", "red_in", "");
   make_update("luas_route", "", "tram_g");
+  make_update("matching_route_and_trip", "red_in", "tram_r");
   auto* mixed = make_update("mixed", "red_out", "bus_r");
   mixed->mutable_alert()->mutable_header_text()->add_translation()->set_text(
       "Retained alert");
   mixed->mutable_vehicle()->mutable_position()->set_latitude(53.3F);
   make_update("no_match", "unknown", "");
+  make_update("has_route", "unknown", "unknown_route");
+  auto* alert = feed.add_entity();
+  alert->set_id("alert");
+  alert->mutable_alert();
 
-  EXPECT_EQ(3U, filter.remove(feed));
-  ASSERT_EQ(3, feed.entity_size());
+  auto const counts = filter.remove(feed);
+  EXPECT_EQ(4U, counts.removed_);
+  EXPECT_EQ(1U, counts.conflicting_route_);
+  EXPECT_EQ(1U, counts.unresolved_route_);
+  ASSERT_EQ(5, feed.entity_size());
   EXPECT_EQ("bus", feed.entity(0).id());
   EXPECT_EQ("bus", feed.entity(0).trip_update().trip().trip_id());
   EXPECT_EQ("mixed", feed.entity(1).id());
@@ -163,7 +171,12 @@ TEST(luas_filter, keeps_non_luas_updates_and_other_entity_payloads) {
             feed.entity(1).alert().header_text().translation(0).text());
   EXPECT_FLOAT_EQ(53.3F, feed.entity(1).vehicle().position().latitude());
   EXPECT_EQ("unknown", feed.entity(2).trip_update().trip().trip_id());
-  EXPECT_EQ(0U, filter.remove(feed));
+  EXPECT_EQ("unknown_route", feed.entity(3).trip_update().trip().route_id());
+  EXPECT_TRUE(feed.entity(4).has_alert());
+  auto const replay = filter.remove(feed);
+  EXPECT_EQ(0U, replay.removed_);
+  EXPECT_EQ(0U, replay.conflicting_route_);
+  EXPECT_EQ(1U, replay.unresolved_route_);
 }
 
 }  // namespace

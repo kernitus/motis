@@ -285,9 +285,10 @@ luas_filter::luas_filter(n::timetable const& tt, n::source_idx_t const source) {
   }
 }
 
-unsigned luas_filter::remove(transit_realtime::FeedMessage& feed) const {
+luas_filter_counts luas_filter::remove(
+    transit_realtime::FeedMessage& feed) const {
   auto fields = std::vector<google::protobuf::FieldDescriptor const*>{};
-  auto removed = 0U;
+  auto counts = luas_filter_counts{};
   auto kept = 0;
   auto& entities = *feed.mutable_entity();
   for (auto i = 0; i != entities.size(); ++i) {
@@ -295,9 +296,13 @@ unsigned luas_filter::remove(transit_realtime::FeedMessage& feed) const {
     if (entity.has_trip_update()) {
       auto const& trip = entity.trip_update().trip();
       // MOTIS can resolve a known trip ID even when its route ID disagrees.
-      if (trip_ids_.contains(trip.trip_id()) ||
-          route_ids_.contains(trip.route_id())) {
-        ++removed;
+      auto const known_trip = trip_ids_.contains(trip.trip_id());
+      auto const known_route = route_ids_.contains(trip.route_id());
+      if (known_trip || known_route) {
+        ++counts.removed_;
+        if (known_trip && !known_route && !trip.route_id().empty()) {
+          ++counts.conflicting_route_;
+        }
         entity.clear_trip_update();
         auto const* reflect = entity.GetReflection();
         reflect->ListFields(entity, &fields);
@@ -310,6 +315,8 @@ unsigned luas_filter::remove(transit_realtime::FeedMessage& feed) const {
             })) {
           continue;
         }
+      } else if (trip.route_id().empty()) {
+        ++counts.unresolved_route_;
       }
     }
     if (i != kept) {
@@ -320,7 +327,7 @@ unsigned luas_filter::remove(transit_realtime::FeedMessage& feed) const {
   if (kept != entities.size()) {
     entities.DeleteSubrange(kept, entities.size() - kept);
   }
-  return removed;
+  return counts;
 }
 
 }  // namespace motis

@@ -168,5 +168,39 @@ TEST(irishrail, distinguishes_empty_feed_from_invalid_response) {
                std::runtime_error);
 }
 
+TEST(irishrail, counts_reported_positions_and_classifies_dropped_trains) {
+  auto const tt = timetable();
+  auto const adapter = irishrail{tt, kSource};
+  auto const xml = response(
+      report("E100", "16 Jun 2026") + report("E300", "16 Jun 2026") +
+      report("E300", "16 Jun 2026", "N") + report("E100", "15 Jun 2026", "N") +
+      report("E500", "16 Jun 2026", "T") + report("E600", "16 Jun 2026", "") +
+      report("E700", "16 Jun 2026", "unrecognised") +
+      report("E800", "yesterday") + report("E400", "16 Jun 2026", "R", "0") +
+      report("E400", "15 Jun 2026", "R", "61") + report("E100", "14 Jun 2026") +
+      report("E999", "16 Jun 2026") + report("E500", "15 Jun 2026") +
+      report("E200", "16 Jun 2026"));
+  auto counts = irishrail_report{};
+  auto const feed = adapter.convert(xml, kCurrent, &counts);
+  ASSERT_EQ(1, feed.entity_size());
+  EXPECT_EQ(1U, counts.positions_);
+  EXPECT_EQ(2U, counts.duplicate_);
+  EXPECT_EQ(1U, counts.status_n_);
+  EXPECT_EQ(1U, counts.status_t_);
+  EXPECT_EQ(1U, counts.status_missing_);
+  EXPECT_EQ(1U, counts.status_other_);
+  EXPECT_EQ(1U, counts.bad_record_);
+  EXPECT_EQ(1U, counts.zero_coordinates_);
+  EXPECT_EQ(1U, counts.outside_ireland_);
+  EXPECT_EQ(1U, counts.outside_service_day_);
+  EXPECT_EQ(1U, counts.unknown_train_);
+  EXPECT_EQ(1U, counts.inactive_trip_);
+  EXPECT_EQ(1U, counts.ambiguous_trip_);
+
+  EXPECT_THROW(adapter.convert("<html/>", kCurrent, &counts),
+               std::runtime_error);
+  EXPECT_EQ(1U, counts.positions_);
+}
+
 }  // namespace
 }  // namespace motis

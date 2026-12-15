@@ -89,6 +89,7 @@ struct gtfs_rt_endpoint {
   feed_stats stats_;
   std::shared_ptr<native_feed> native_{};
   std::optional<luas_filter> filter_{};
+  std::optional<feed_poll::time_point> next_filter_summary_{};
 };
 
 struct auser_endpoint {
@@ -167,25 +168,31 @@ endpoints_t make_endpoints(config const& c, data& d) {
   return endpoints;
 }
 
-n::rt::statistics apply_gtfsrt(data const& d,
-                               n::rt_timetable& rtt,
-                               vehicle_position_updates& positions,
-                               gtfs_rt_endpoint const& ep,
-                               std::string_view const body,
-                               std::optional<date::sys_seconds> const now) {
+struct applied_gtfsrt {
+  n::rt::statistics stats_;
+  std::optional<luas_filter_counts> filter_counts_{};
+};
+
+applied_gtfsrt apply_gtfsrt(data const& d,
+                            n::rt_timetable& rtt,
+                            vehicle_position_updates& positions,
+                            gtfs_rt_endpoint const& ep,
+                            std::string_view const body,
+                            std::optional<date::sys_seconds> const now) {
   auto message = transit_realtime::FeedMessage{};
   if (!message.ParseFromArray(body.data(), static_cast<int>(body.size()))) {
-    return {.parser_error_ = true};
+    return {.stats_ = {.parser_error_ = true}};
   }
+  auto counts = std::optional<luas_filter_counts>{};
   if (ep.filter_) {
-    ep.filter_->remove(message);
+    counts = ep.filter_->remove(message);
   }
   auto const stats = n::rt::gtfsrt_update_msg(*d.tt_, rtt, ep.src_, ep.tag_,
                                               message, false, ep.feed_id_);
   if (!stats.parser_error_ && !stats.no_header_) {
     positions.apply(ep.src_, ep.feed_id_, message, now);
   }
-  return stats;
+  return {stats, counts};
 }
 
 // Applies the dumped rt bodies (dump_rt/) of all endpoints synchronously.
@@ -203,7 +210,8 @@ void apply_canned(data& d,
             auto const path = get_dump_path(g);
             auto const body = utl::read_file(path.c_str());
             if (body.has_value()) {
-              return apply_gtfsrt(d, rtt, positions, g, *body, std::nullopt);
+              return apply_gtfsrt(d, rtt, positions, g, *body, std::nullopt)
+                  .stats_;
             } else {
               return n::rt::statistics{.parser_error_ = true};
             }
@@ -292,11 +300,21 @@ awaitable<n::rt::statistics> update_gtfsrt(
         std::ofstream{get_dump_path(g)}.write(body.c_str(),
                                               static_cast<long>(body.size()));
       }
-      auto const stats = apply_gtfsrt(d, rtt, positions, g, body, now);
+      auto const [stats, filter_counts] =
+          apply_gtfsrt(d, rtt, positions, g, body, now);
       utl::verify(!stats.parser_error_ && !stats.no_header_,
                   "response is not a GTFS-RT feed");
       g.poll_.succeeded(cycle, std::move(body));
       g.stats_.succeeded(cycle, stats.feed_timestamp_);
+      if (filter_counts &&
+          (!g.next_filter_summary_ || cycle >= *g.next_filter_summary_)) {
+        n::log(n::log_lvl::info, "motis.rt",
+               "NTA trip updates removed {} Luas ({} with conflicting route "
+               "IDs), retained {} with unresolved routes",
+               filter_counts->removed_, filter_counts->conflicting_route_,
+               filter_counts->unresolved_route_);
+        g.next_filter_summary_ = cycle + feed_stats::kPeriod;
+      }
       co_return stats;
     } catch (std::exception const& e) {
       g.poll_.failed(cycle, retry_after);
@@ -308,7 +326,7 @@ awaitable<n::rt::statistics> update_gtfsrt(
   }
   auto const* body = g.poll_.kept_body(cycle);
   co_return body != nullptr
-      ? apply_gtfsrt(d, rtt, positions, g, *body, now)
+      ? apply_gtfsrt(d, rtt, positions, g, *body, now).stats_
       : n::rt::statistics{.parser_error_ = true, .no_header_ = true};
 }
 

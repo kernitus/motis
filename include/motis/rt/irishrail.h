@@ -18,11 +18,29 @@ class FeedMessage;
 
 namespace motis {
 
+struct irishrail_report {
+  unsigned positions_{};
+  unsigned duplicate_{};
+  unsigned status_n_{};
+  unsigned status_t_{};
+  unsigned status_missing_{};
+  unsigned status_other_{};
+  unsigned bad_record_{};
+  unsigned zero_coordinates_{};
+  unsigned outside_ireland_{};
+  unsigned outside_service_day_{};
+  unsigned unknown_train_{};
+  unsigned inactive_trip_{};
+  unsigned ambiguous_trip_{};
+};
+
 struct irishrail {
   irishrail(nigiri::timetable const&, nigiri::source_idx_t);
 
-  transit_realtime::FeedMessage convert(std::string_view xml,
-                                        date::sys_seconds fetched_at) const;
+  transit_realtime::FeedMessage convert(
+      std::string_view xml,
+      date::sys_seconds fetched_at,
+      irishrail_report* report = nullptr) const;
 
 private:
   nigiri::timetable const& tt_;
