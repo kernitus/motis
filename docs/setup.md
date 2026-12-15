@@ -341,10 +341,18 @@ MOTIS supports multiple protocols for real time feeds. This section shows a list
 | SIRI Lite (XML) | `siri` | Currently limited to SIRI Lite ET, FM and SX. Still work in progress. Use with care. |
 | SIRI Lite (JSON) | `siri_json` | Same as `siri`, but expects JSON server responses. See below for expected JSON structure. |
 | VDV AUS / VDV454 | `auser` | Requires [`auser`](https://github.com/motis-project/auser) for subscription handling |
+| NTA TripUpdates | `nta` | Filters Luas trip updates out of the national GTFS-RT feed. Use with `luas` on the same dataset. |
+| Luas | `luas` | Matches TII stop forecasts to scheduled trams. Use `https://luasforecasts.rpa.ie/xml/get.ashx`. |
+| Irish Rail | `irishrail` | Matches current train positions to the national timetable. Use `https://api.irishrail.ie/realtime/realtime.asmx/getCurrentTrainsXML`. |
+| STIB | `stib` | Converts waiting times, vehicle positions and passenger notices. Use `https://api-management-opendata-production.azure-api.net/api/datasets/stibmivb/` with the `bmc-partner-key` header. |
+
+These four operator protocols require HTTPS URLs without user information, queries or fragments. Put API keys in the private configuration under `headers`. The runtime needs a trusted CA bundle. Use `incremental_rt_update: false` for `nta`, `luas` and `stib`. Import the timetable with the same feed configuration used by the server so that Nigiri retains the service IDs and event seconds used for matching. Keep NTA alerts and vehicle positions on `gtfsrt`.
+
+Luas, Irish Rail and STIB poll independently. Each timetable update applies the latest complete snapshots. For these three protocols, `dump_rt` saves the converted GTFS-RT messages. Canned replay uses these messages without contacting the operators.
 
 ## Per-feed update intervals
 
-MOTIS runs one real-time update every `timetable.update_interval` seconds and fetches every feed in it. A GTFS-RT feed with its own `update_interval` is fetched only when at least that many seconds have passed since its last fetch. In the updates between two fetches MOTIS applies the feed's last response again. The value must not be shorter than `timetable.update_interval`. Use it for feeds that change rarely, or to stay within a provider's request limit when several feeds share one API key.
+MOTIS runs one real-time update every `timetable.update_interval` seconds. A `gtfsrt` or `nta` feed with its own `update_interval` is fetched only when at least that many seconds have passed since its last fetch. In the updates between two fetches MOTIS applies the feed's last response again. The value must not be shorter than `timetable.update_interval`. Use it for feeds that change rarely, or to stay within a provider's request limit when several feeds share one API key.
 
 When a fetch of a GTFS-RT feed fails, MOTIS waits for the feed's interval before requesting it again, or for five minutes if the interval is longer. If the feed answered with HTTP 429 and a `Retry-After` header, MOTIS waits for the time given there instead, up to one hour. A feed with its own `update_interval` keeps applying its last response while it waits, for at most five minutes after the first failed fetch. A feed without its own `update_interval` keeps no response, so its updates are missing until a fetch succeeds.
 
