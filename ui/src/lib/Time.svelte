@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { VehiclePosition as Observation } from '@motis-project/motis-client';
-	import { language, t as translation } from '$lib/i18n/translation';
+	import { t as translation } from '$lib/i18n/translation';
 	import VehiclePosition from './VehiclePosition.svelte';
-	import { formatOffsetWithUnit, formatTime } from './toDateTime';
+	import { formatOffsetWithUnit, formatTime, formatTimeZoneOffset } from './toDateTime';
 	import { formatOffset, minuteOffset, offsetTextClass } from './timeOffset';
 	import { cn } from './utils';
 
@@ -31,20 +31,11 @@
 	const displayTime = $derived(isRealtime || !isValidDate ? t : scheduled);
 
 	const timeZoneOffset = $derived(
-		isValidDate
-			? new Intl.DateTimeFormat(language, { timeZone, timeZoneName: 'shortOffset' })
-					.formatToParts(scheduled)
-					.find((part) => part.type === 'timeZoneName')!.value
-			: undefined
+		isValidDate ? formatTimeZoneOffset(scheduled, timeZone) : undefined
 	);
-	const isSameAsBrowserTimezone = $derived(() => {
-		if (!isValidDate) return false;
-		return (
-			new Intl.DateTimeFormat(language, { timeZoneName: 'shortOffset' })
-				.formatToParts(scheduled)
-				.find((part) => part.type === 'timeZoneName')!.value == timeZoneOffset
-		);
-	});
+	const isSameAsBrowserTimezone = () =>
+		isValidDate &&
+		(timeZone === undefined || formatTimeZoneOffset(scheduled, undefined) === timeZoneOffset);
 </script>
 
 <div class={cn('text-nowrap flex flex-col', className)} title={timeZoneOffset}>
@@ -78,9 +69,7 @@
 				><span class="sr-only">{` ${description}`}</span>{/if}</span
 		>
 		{#if variant === 'realtime-show-always' && !isSameAsBrowserTimezone()}
-			<div class="text-xs font-normal">
-				{isSameAsBrowserTimezone() ? '' : timeZoneOffset}
-			</div>
+			<div class="text-xs font-normal">{timeZoneOffset}</div>
 		{/if}
 	{/if}
 </div>
