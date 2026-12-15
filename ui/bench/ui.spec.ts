@@ -238,14 +238,31 @@ for (const rows of [10, 100]) {
 			page.waitForRequest(isEndpoint(boardPath)),
 			page.goto(`/?language=en&stopId=${gate.stopId}`)
 		]);
+		// Arm the observer before releasing the response. Role queries during
+		// rendering would add the cost of scanning every row to the sample.
+		const rendered = await page.evaluateHandle(
+			(label) => ({
+				done: new Promise<void>((resolve) => {
+					const observer = new MutationObserver(() => {
+						if (document.body.textContent?.includes(label)) {
+							observer.disconnect();
+							resolve();
+						}
+					});
+					observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+				})
+			}),
+			`B${rows}`
+		);
 		const beforeElements = await readLayout();
 		const before = await readMetrics();
 		const started = performance.now();
 		releaseInitial();
-		await last.waitFor({ state: 'attached' });
+		await rendered.evaluate(({ done }) => done);
 		const afterElements = await readLayout();
 		const elapsedMs = Math.round(performance.now() - started);
 		const after = await readMetrics();
+		await rendered.dispose();
 		const milliseconds = (key: string) => Math.round((after[key] - before[key]) * 10000) / 10;
 		await boardHeading.waitFor();
 		await expect(page.getByRole('button', { name: /^B\d+$/ })).toHaveCount(rows);
@@ -311,6 +328,7 @@ test('map opening, pan and trip overlay', async ({ page, baseURL, isMobile }, in
 		...bounds(request)
 	});
 
+	const openingStart = performance.now();
 	const [initial, rentals, firstStops] = await Promise.all([
 		completed(mapInitialPath),
 		completed(rentalsPath),
@@ -320,21 +338,29 @@ test('map opening, pan and trip overlay', async ({ page, baseURL, isMobile }, in
 			if (isMobile) await page.locator('button:has(.lucide-chevron-down)').first().click();
 		})()
 	]);
+	const openingMs = performance.now() - openingStart;
 	await page.locator('canvas.maplibregl-canvas').focus();
+	const panStart = performance.now();
 	const [pannedStops] = await Promise.all([
 		completed(stopsPath, (request) => !sameBounds(request, firstStops)),
 		page.keyboard.press('ArrowRight')
 	]);
+	const panMs = performance.now() - panStart;
 	await page.screenshot({ path: info.outputPath('map.png'), animations: 'disabled', scale: 'css' });
 
 	await page.getByRole('button', { name: 'Stops', exact: true }).click();
+	const overlayStart = performance.now();
 	const [trips] = await Promise.all([
 		completed(tripsPath, (request) => sameBounds(request, pannedStops)),
 		page.getByText('Timetable: Transport Modes', { exact: true }).click()
 	]);
+	const overlayMs = performance.now() - overlayStart;
 	console.log(
 		JSON.stringify({
 			viewport: info.project.name,
+			openingMs,
+			panMs,
+			overlayMs,
 			openingResponses: await Promise.all([initial, rentals, firstStops].map(describe)),
 			panResponse: await describe(pannedStops),
 			overlayResponse: await describe(trips)
