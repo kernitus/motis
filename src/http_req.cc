@@ -1,6 +1,8 @@
 #include "motis/http_req.h"
 
 #include <array>
+#include <cstdlib>
+#include <filesystem>
 
 #include "boost/asio/awaitable.hpp"
 #include "boost/asio/cancel_after.hpp"
@@ -57,6 +59,24 @@ asio::awaitable<http_response> req_no_tls(
   co_return co_await req(std::move(stream), url, headers, body);
 }
 
+static ssl::context& feed_tls_context() {
+  // The bundled LibreSSL resolves its default CA path relative to the
+  // working directory. Load the system bundle once from a trusted path.
+  static auto ctx = [] {
+    auto result = ssl::context{ssl::context::tls_client};
+    auto const* file = std::getenv("SSL_CERT_FILE");
+    auto const path = std::filesystem::path{
+        file == nullptr ? "/etc/ssl/certs/ca-certificates.crt" : file};
+    if (!path.is_absolute()) {
+      throw std::invalid_argument{"SSL_CERT_FILE must be an absolute path"};
+    }
+    result.load_verify_file(path.string());
+    result.set_verify_mode(ssl::verify_peer);
+    return result;
+  }();
+  return ctx;
+}
+
 asio::awaitable<http_response> req_tls(
     boost::urls::url const& url,
     std::map<std::string, std::string> const& headers,
@@ -65,11 +85,15 @@ asio::awaitable<http_response> req_tls(
     std::optional<proxy> const& proxy,
     bool const verify_peer = false,
     std::size_t const body_limit = kBodySizeLimit) {
-  auto ssl_ctx = ssl::context{ssl::context::tls_client};
-  ssl_ctx.set_default_verify_paths();
-  ssl_ctx.set_verify_mode(verify_peer ? ssl::verify_peer : ssl::verify_none);
-  ssl_ctx.set_options(ssl::context::default_workarounds |
-                      ssl::context::single_dh_use);
+  auto local = std::optional<ssl::context>{};
+  if (!verify_peer) {
+    local.emplace(ssl::context::tls_client);
+    local->set_default_verify_paths();
+    local->set_verify_mode(ssl::verify_none);
+    local->set_options(ssl::context::default_workarounds |
+                       ssl::context::single_dh_use);
+  }
+  auto& ssl_ctx = verify_peer ? feed_tls_context() : *local;
 
   auto executor = co_await asio::this_coro::executor;
   auto resolver = asio::ip::tcp::resolver{executor};

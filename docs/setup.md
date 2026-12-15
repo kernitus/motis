@@ -346,7 +346,7 @@ MOTIS supports multiple protocols for real time feeds. This section shows a list
 | Irish Rail | `irishrail` | Matches current train positions to the national timetable. Use `https://api.irishrail.ie/realtime/realtime.asmx/getCurrentTrainsXML`. |
 | STIB | `stib` | Converts waiting times, vehicle positions and passenger notices. Use `https://api-management-opendata-production.azure-api.net/api/datasets/stibmivb/` with the `bmc-partner-key` header. |
 
-These four operator protocols require HTTPS URLs without user information, queries or fragments. Put API keys in the private configuration under `headers`. The runtime needs a trusted CA bundle. Use `incremental_rt_update: false` for `nta`, `luas` and `stib`. Import the timetable with the same feed configuration used by the server so that Nigiri retains the service IDs and event seconds used for matching. Keep NTA alerts and vehicle positions on `gtfsrt`.
+These four operator protocols require HTTPS URLs without user information, queries or fragments. Put API keys in the private configuration under `headers`. The runtime reads the CA bundle at `/etc/ssl/certs/ca-certificates.crt`. To use another trusted bundle, set `SSL_CERT_FILE` to its absolute path and restart the server. Use `incremental_rt_update: false` for `nta`, `luas` and `stib`. Import the timetable with the same feed configuration used by the server so that Nigiri retains the service IDs and event seconds used for matching. Keep NTA alerts and vehicle positions on `gtfsrt`.
 
 Luas, Irish Rail and STIB poll independently. Each timetable update applies the latest complete snapshots. For these three protocols, `dump_rt` saves the converted GTFS-RT messages. Canned replay uses these messages without contacting the operators.
 
