@@ -252,7 +252,7 @@ test('an earlier geocode cannot replace results after editing away and back', as
 	expect(await geocodes()).toEqual(['Harbour', 'Harbour']);
 });
 
-test('arrow keys look up the label of a stop prefilled from a shared journey', async ({ page }) => {
+async function openSharedJourney(page: Page) {
 	const geocodes = await observeGeocodes(page);
 	await page.clock.install({ time: new Date(at('09:50')) });
 	await page.clock.pauseAt(new Date(at('09:51')));
@@ -297,14 +297,49 @@ test('arrow keys look up the label of a stop prefilled from a shared journey', a
 	await expect(field).toHaveValue(gate.name);
 	await page.clock.runFor(150);
 	expect(await geocodes()).toEqual([]);
+	return { field, geocodes };
+}
 
-	await field.focus();
-	await page.keyboard.press('ArrowDown');
-	await expect(page.getByRole('option', { name: /Harbour Gate North/ })).toBeVisible();
-	await page.keyboard.press('ArrowDown');
-	await page.keyboard.press('Enter');
-	await expect(field).toHaveValue('Harbour Gate North');
+for (const key of ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp']) {
+	test(`${key} looks up the label of a stop prefilled from a shared journey`, async ({ page }) => {
+		const { field, geocodes } = await openSharedJourney(page);
+		await field.press(key);
+		await page.clock.runFor(150);
+		await expect(page.getByRole('option', { name: /Harbour Gate North/ })).toBeVisible();
+		await field.press('ArrowDown');
+		await field.press('Enter');
+		await expect(field).toHaveValue('Harbour Gate North');
+		await page.clock.runFor(150);
+		expect(await geocodes()).toEqual([gate.name]);
+	});
+}
+
+test('editing a prefilled field looks up only the edited text', async ({ page }) => {
+	const { field, geocodes } = await openSharedJourney(page);
+	await field.press('End');
+	await field.pressSequentially('X');
+	await expect(field).toHaveValue('Harbour GateX');
 	await page.clock.runFor(150);
+	await expect(page.getByRole('option', { name: /Harbour Gate North/ })).toBeVisible();
+	expect(await geocodes()).toEqual(['Harbour GateX']);
+});
+
+test('choosing current coordinates clears suggestions from the previous stop', async ({ page }) => {
+	await page.context().grantPermissions(['geolocation']);
+	await page.context().setGeolocation({ latitude: 53.354, longitude: -6.253 });
+	const { field, geocodes } = await openSharedJourney(page);
+	const suggestion = page.getByRole('option', { name: /Harbour Gate North/ });
+	await field.press('PageDown');
+	await page.clock.runFor(150);
+	await expect(suggestion).toBeVisible();
+	await field.press('Escape');
+
+	await page.getByTitle('My location', { exact: true }).click();
+	await expect(field).toHaveValue('53.354,-6.253,0');
+	await field.press('PageDown');
+	await expect(field).toHaveAttribute('aria-expanded', 'true');
+	await page.clock.runFor(150);
+	await expect(suggestion).toHaveCount(0);
 	expect(await geocodes()).toEqual([gate.name]);
 });
 

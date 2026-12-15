@@ -158,21 +158,26 @@
 		});
 	};
 
-	const editInput = (e: Event) => {
-		cancelLookup();
-		const text = (e.currentTarget as HTMLInputElement).value;
-		inputValue = text;
-		if (text) {
-			lookupText = text;
-			const generation = lookupGeneration;
-			lookupTimer = setTimeout(() => updateGuesses(text, generation), 150);
-		}
+	const scheduleLookup = (text: string, fromOpening = false) => {
+		lookupText = text;
+		const generation = lookupGeneration;
+		lookupTimer = setTimeout(() => {
+			if (fromOpening && !open) {
+				lookupText = undefined;
+				return;
+			}
+			void updateGuesses(text, generation);
+		}, 150);
 	};
 
-	const openSelectedSuggestions = (e: KeyboardEvent) => {
+	const editInput = (e: Event) => {
+		cancelLookup();
+		inputValue = (e.currentTarget as HTMLInputElement).value;
+		if (inputValue) scheduleLookup(inputValue);
+	};
+
+	const openSelectedSuggestions = () => {
 		if (
-			(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') ||
-			open ||
 			!inputValue ||
 			inputValue !== selected?.label ||
 			inputValue === lookupText ||
@@ -180,11 +185,10 @@
 		) {
 			return;
 		}
-		// The arrow key opens the list as usual. Look up the prefilled label
-		// now and discard any suggestions left over from an older search.
+		// Bits UI can open on keydown before the input changes. The edit
+		// replaces this lookup, so only the edited text is sent.
 		items = [];
-		lookupText = inputValue;
-		void updateGuesses(inputValue, lookupGeneration);
+		scheduleLookup(inputValue, true);
 	};
 
 	// Each suggestion's value starts with the number of choices made so far, so
@@ -202,6 +206,7 @@
 	$effect(() => {
 		cancelLookup();
 		if (selected) {
+			items = [];
 			match = JSON.stringify(selected.match);
 			inputValue = selected.label!;
 		}
@@ -240,7 +245,9 @@
 	value={match}
 	bind:open
 	onOpenChange={(o: boolean) => {
-		if (!o) {
+		if (o) {
+			openSelectedSuggestions();
+		} else {
 			restoreSelectedLabel();
 		}
 	}}
@@ -269,7 +276,6 @@
 			)}
 			autocomplete="off"
 			oninput={editInput}
-			onkeydowncapture={openSelectedSuggestions}
 			onfocus={() => {
 				if (!inputValue) {
 					open = true;
