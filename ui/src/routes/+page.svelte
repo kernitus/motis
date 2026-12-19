@@ -1267,7 +1267,7 @@
 			});
 		});
 		if (observed) box.extend(observed);
-		// Unlike a stop or an isochrone, a journey is framed even when it is already
+		// Unlike an isochrone, a journey is framed even when it is already
 		// in view: at a regional zoom it would otherwise stay a few pixels wide.
 		map.flyTo({
 			...map.cameraForBounds(box, {
@@ -1287,11 +1287,9 @@
 			return;
 		}
 		lastFlownTo = location.match;
-		const center = maplibregl.LngLat.convert(location.match);
-		if (isInView(new maplibregl.LngLatBounds(center, center), map)) {
-			return;
-		}
-		map.flyTo({ center, zoom });
+		// A stop is zoomed to even when it is already in view: the map opens on the
+		// whole timetable area, where every stop counts as in view.
+		map.flyTo({ center: maplibregl.LngLat.convert(location.match), zoom });
 	};
 
 	// Show the whole reachable area instead of zooming onto the start position.
