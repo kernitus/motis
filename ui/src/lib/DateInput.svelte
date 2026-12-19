@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { TimerReset } from '@lucide/svelte';
+	import { LoaderCircle, TimerReset } from '@lucide/svelte';
 	import Button from '$lib/components/ui/button/button.svelte';
 	import { t } from '$lib/i18n/translation';
 	import { cn } from './utils';
@@ -8,7 +8,10 @@
 		value = $bindable(),
 		class: className,
 		followingClock = true,
-		onFollowClock
+		onFollowClock,
+		onSearchAgain,
+		searchingAgain = false,
+		searchAgainDisabled = false
 	}: {
 		value: Date;
 		class?: string;
@@ -16,6 +19,13 @@
 		// the current time.
 		followingClock?: boolean;
 		onFollowClock?: () => void;
+		// With onSearchAgain as well, the same control stays while the time follows
+		// the clock and then searches again from now. searchingAgain shows that such
+		// a search is under way.
+		onSearchAgain?: () => void;
+		searchingAgain?: boolean;
+		// Keeps the control in place but unusable while there is nothing to search.
+		searchAgainDisabled?: boolean;
 	} = $props();
 
 	let el: undefined | HTMLInputElement;
@@ -52,24 +62,39 @@
 {/snippet}
 
 {#if onFollowClock}
-	<!-- Hidden, the button takes no room, so that the controls beside the field
-	stay on its row on a phone. Shown on a narrow screen, it covers the trailing
-	edge of the field, where the field's own picker icon is; a touch screen opens
-	the picker wherever the field is tapped. On a wider screen it follows the
-	field. Either way the field itself does not move. -->
+	<!-- The control follows the field, except on a narrow touch screen, where it
+	covers the trailing edge of the field so that the controls beside the field
+	stay on its row. That edge holds the field's own picker icon, which a touch
+	screen does not need, as a tap anywhere on the field opens the picker. With a
+	mouse the icon stays in reach, and a narrow window may wrap the row instead.
+	Either way the field itself does not move. -->
 	<div class="relative flex items-center gap-1">
 		{@render input()}
-		{#if !followingClock}
-			<Button
-				variant="ghost"
-				size="icon"
-				class="absolute inset-y-px right-px h-auto w-8 rounded-l-none bg-background md:static md:h-9 md:w-9 md:rounded-md md:bg-transparent"
-				title={t.useCurrentTime}
-				aria-label={t.useCurrentTime}
-				onclick={onFollowClock}
+		{#if !followingClock || onSearchAgain}
+			{@const label = followingClock ? t.searchAgain : t.useCurrentTime}
+			<!-- Over the field, the backing hides its picker icon even while the
+			disabled button is dimmed. It holds the tooltip, as a disabled button lets
+			the pointer through to it. -->
+			<span
+				class="flex w-9 max-md:[@media(pointer:coarse)]:absolute max-md:[@media(pointer:coarse)]:inset-y-px max-md:[@media(pointer:coarse)]:right-px max-md:[@media(pointer:coarse)]:w-8 max-md:[@media(pointer:coarse)]:rounded-r-md max-md:[@media(pointer:coarse)]:bg-background"
+				title={label}
 			>
-				<TimerReset class="w-5 h-5" />
-			</Button>
+				<Button
+					variant="ghost"
+					size="icon"
+					class="h-9 w-full max-md:[@media(pointer:coarse)]:h-full max-md:[@media(pointer:coarse)]:rounded-l-none"
+					aria-label={label}
+					aria-busy={followingClock && searchingAgain}
+					disabled={followingClock && searchAgainDisabled}
+					onclick={followingClock ? onSearchAgain : onFollowClock}
+				>
+					{#if followingClock && searchingAgain}
+						<LoaderCircle class="w-5 h-5 animate-spin" />
+					{:else}
+						<TimerReset class="w-5 h-5" />
+					{/if}
+				</Button>
+			</span>
 		{/if}
 	</div>
 {:else}

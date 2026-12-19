@@ -228,7 +228,11 @@ test('a late vehicle short of the boarding stop is not shown as having left it',
 	await expect(page.getByText(/^Next stop|^Estimated|Based on stop times/)).toHaveCount(0);
 	await expand(page, 5);
 	await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
-	await expect(page.locator('svg.lucide-rss')).toHaveCount(1);
+	// The waves mark the route badge and the report, and no stop.
+	await expect(page.locator('svg.lucide-rss')).toHaveCount(2);
+	await expect(
+		page.getByRole('img', { name: 'Last seen just now' }).locator('svg.lucide-rss')
+	).toHaveCount(1);
 });
 
 test('a leg whose vehicle has reached its end shows every one of its stops as passed', async ({

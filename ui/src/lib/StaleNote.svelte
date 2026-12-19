@@ -5,11 +5,14 @@
 
 	let {
 		since,
+		failed = false,
 		class: className
 	}: {
 		// When the shown results last arrived, if refreshing them has failed for
 		// long enough to say so.
 		since: number | undefined;
+		// Whether a search the user asked for is what failed.
+		failed?: boolean;
 		class?: string;
 	} = $props();
 </script>
@@ -18,6 +21,7 @@
 appears. Empty, it takes no space. -->
 <p role="status" class={cn('text-xs text-muted-foreground', since && 'py-1', className)}>
 	{#if since}
-		{t.notUpdatedSince(formatTime(new Date(since), undefined))}
+		{@const time = formatTime(new Date(since), undefined)}
+		{failed ? t.searchFailed(time) : t.notUpdatedSince(time)}
 	{/if}
 </p>

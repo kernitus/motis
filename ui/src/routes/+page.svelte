@@ -102,7 +102,7 @@
 	import { currentMinute } from '$lib/minuteClock';
 	import StaleNote from '$lib/StaleNote.svelte';
 	import StopCode from '$lib/StopCode.svelte';
-	import { timeoutSignal } from '$lib/timeoutSignal';
+	import { journeySearchTimeout, timeoutSignal } from '$lib/timeoutSignal';
 	import RouteSearch from '$lib/timetable/RouteSearch.svelte';
 	import RouteTimetable from '$lib/timetable/RouteTimetable.svelte';
 	import { routeFromUrl, showRoute, type TimetableView } from '$lib/timetable/navigation';
@@ -852,7 +852,8 @@
 			: undefined
 	);
 
-	let searchDebounceTimer: ReturnType<typeof setTimeout>;
+	// Set while a search for a changed time waits for the user to stop typing.
+	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	const searchDebounceMs = 400;
 	// Results still loading are promises. Results of a search that follows the
 	// clock are put in once they have arrived, so that the list keeps showing the
@@ -994,12 +995,12 @@
 	// When journeys last arrived. Once searches following the clock have failed
 	// for two minutes the list says how old its journeys are.
 	const staleResultsAfter = 2 * 60_000;
-	// A search following the clock still unanswered after this long has failed.
-	// It is shorter than the minute between searches, so that a stalled planner
-	// makes the journeys stale after the same two minutes as a failing one.
-	const followedSearchTimeout = 45_000;
 	let lastResults: number | undefined = undefined;
 	let resultsStaleSince = $state<number>();
+	// Whether the note above answers a search the user asked for.
+	let pressedSearchFailed = $state(false);
+	// Whether a search the user asked for with "Search again" is pending.
+	let searchingAgain = $state(false);
 	// Searches whose error the list shows. Svelte's {#await} keeps that error in
 	// the place where results would go, so results that follow it need a list of
 	// their own.
@@ -1007,12 +1008,17 @@
 	let resultLists = $state(0);
 	const baseSearch = (baseQuery: PlanData) => {
 		const base = plan(baseQuery).then(preprocessItinerary(from, to));
-		const generation = ++searchGeneration;
+		// Any search under way answers an older query.
+		searchGeneration++;
 		followedCount = undefined;
 		resultsStaleSince = undefined;
+		// A new search replaces any that answers a press, and the list shows its loading.
+		searchingAgain = false;
+		// The list shows no journeys until these arrive, whichever search answers next.
+		lastResults = undefined;
 		base.then(
 			() => {
-				if (generation === searchGeneration) lastResults = Date.now();
+				if (baseResponse === base) lastResults = Date.now();
 			},
 			() => failedSearches.add(base)
 		);
@@ -1042,16 +1048,23 @@
 	// Only the time has changed, and the URL carries none, so the history entry
 	// stays as it is. The list keeps showing its journeys until the new ones are
 	// there; should the search fail, they stay and the next minute tries again.
-	const searchFollowingClock = async (baseQuery: PlanData) => {
+	// Asked for by the user, the search also replaces earlier journeys and the
+	// list beneath an open journey. A search for a new minute that begins while
+	// one asked for is pending takes over that request.
+	const searchFollowingClock = async (baseQuery: PlanData, requested = searchingAgain) => {
 		const generation = ++searchGeneration;
 		const basis = routingResponses;
+		// Earlier journeys in front of the searched page are left out.
+		const fromSearched = searchedPage
+			? basis.slice(Math.max(basis.indexOf(searchedPage), 0))
+			: basis;
 		let count = followedCount;
-		if (basis.length > 1) {
+		if (fromSearched.length > 1) {
 			// Journeys loaded with "later" are added to the count. The first page
 			// counts by its rows only the first time; after that by the count it was
 			// asked for, as the planner may return more than asked and the count
 			// would otherwise creep up every minute.
-			const [first, ...later] = await Promise.allSettled(basis);
+			const [first, ...later] = await Promise.allSettled(fromSearched);
 			const rows = (p: PromiseSettledResult<PlanResponse>) =>
 				p.status === 'fulfilled' ? p.value.itineraries.length : 0;
 			const asked = baseQuery.query.numItineraries ?? defaultQuery.numItineraries;
@@ -1062,14 +1075,15 @@
 				? baseQuery
 				: { ...baseQuery, query: { ...baseQuery.query, numItineraries: count } };
 		try {
-			const r = await plan({ ...q, signal: timeoutSignal(followedSearchTimeout) }).then(
+			const r = await plan({ ...q, signal: timeoutSignal(journeySearchTimeout) }).then(
 				preprocessItinerary(from, to)
 			);
 			const stillShown =
 				generation === searchGeneration &&
-				routingResponses === basis &&
+				// A search the user asked for replaces pages loaded while it was pending.
+				(requested || routingResponses === basis) &&
 				activeTab === 'connections' &&
-				!page.state.selectedItinerary;
+				(requested || !page.state.selectedItinerary);
 			if (!stillShown) return;
 			if (baseResponse instanceof Promise && failedSearches.has(baseResponse)) resultLists++;
 			baseResponse = r;
@@ -1081,14 +1095,46 @@
 			resultsStaleSince = undefined;
 		} catch (e) {
 			console.log(e);
+			// A search the user asked for says at once that it has failed.
 			if (
 				generation === searchGeneration &&
 				lastResults !== undefined &&
-				Date.now() - lastResults >= staleResultsAfter
+				(requested || Date.now() - lastResults >= staleResultsAfter)
 			) {
 				resultsStaleSince = lastResults;
+				pressedSearchFailed = requested;
 			}
+		} finally {
+			// A search that has taken over the request ends it once it settles.
+			if (requested && generation === searchGeneration) searchingAgain = false;
 		}
+	};
+
+	// Searches again from the current minute while the time follows the clock,
+	// even when the minute is the one last searched for. Without a start and a
+	// destination there is nothing to search, and the control is disabled.
+	// Options withholds the query while its dialog is open, so that the search
+	// runs once it closes; the dialog covers the control meanwhile.
+	const cannotSearchAgain = $derived(!from.match || !to.match);
+	const searchAgain = () => {
+		if (searchingAgain || manualTime || cannotSearchAgain || !baseQuery) return;
+		followedMinute = wholeMinute(new Date()).getTime();
+		const q = baseQuery;
+		if (!q) return;
+		// The search below is the one for this query, so the effect that follows
+		// the clock does not start another.
+		lastPlanQuery = q;
+		lastPlanManual = false;
+		if (searchDebounceTimer !== undefined) {
+			// Going back to the clock still waits for the search that takes the
+			// chosen time out of the URL, so that search runs now instead.
+			clearTimeout(searchDebounceTimer);
+			searchDebounceTimer = undefined;
+			baseSearch(q);
+			return;
+		}
+		searchingAgain = true;
+		void searchFollowingClock(q);
 	};
 
 	const sameQuery = (a: { query: unknown } | undefined, b: { query: unknown } | undefined) =>
@@ -1113,15 +1159,22 @@
 			!lastPlanManual &&
 			sameQuery(withoutTime(q), withoutTime(lastPlanQuery));
 		// A new minute waits while a journey or trip is open, or while earlier
-		// journeys are shown, and is searched for once neither applies.
-		if (followingClock && (page.state.selectedItinerary || earlierLoaded)) return;
+		// journeys are shown, and is searched for once neither applies. While a
+		// search the user asked for is pending, the new minute's search takes it over.
+		if (followingClock && !searchingAgain && (page.state.selectedItinerary || earlierLoaded)) {
+			return;
+		}
 		lastPlanQuery = q;
 		lastPlanManual = !!manualTime;
 		clearTimeout(searchDebounceTimer);
+		searchDebounceTimer = undefined;
 		if (followingClock) {
 			void searchFollowingClock(q);
 		} else if (timeChanged) {
-			searchDebounceTimer = setTimeout(() => baseSearch(q), searchDebounceMs);
+			searchDebounceTimer = setTimeout(() => {
+				searchDebounceTimer = undefined;
+				baseSearch(q);
+			}, searchDebounceMs);
 		} else {
 			baseSearch(q);
 		}
@@ -1401,6 +1454,9 @@
 						bind:time={() => time, setTime}
 						followingClock={!manualTime}
 						onFollowClock={() => (manualTime = undefined)}
+						onSearchAgain={searchAgain}
+						{searchingAgain}
+						searchAgainDisabled={cannotSearchAgain}
 						bind:arriveBy
 						bind:useRoutedTransfers
 						bind:maxTransfers
@@ -1442,6 +1498,13 @@
 						bind:additionalTransferTime
 						bind:transferTimeFactor
 						{hasDebug}
+					/>
+					<!-- Beneath the search rather than in its results, so that it is seen
+					with a journey or trip open as well, where the search can be repeated. -->
+					<StaleNote
+						since={resultsStaleSince}
+						failed={pressedSearchFailed}
+						class={resultsStaleSince ? '-mt-2 px-4 pb-3' : undefined}
 					/>
 				</Card>
 			</Tabs.Content>
@@ -1551,7 +1614,6 @@
 					? 'border-0 shadow-none'
 					: ''} overflow-x-hidden bg-background rounded-lg mb-2"
 			>
-				<StaleNote since={resultsStaleSince} class="px-4" />
 				{#key resultLists}
 					<ItineraryList
 						{baseResponse}
@@ -1839,6 +1901,12 @@
 
 			{#if map && openTripLeg}
 				<TripPositionMarker {map} leg={openTripLeg} />
+			{:else if map && activeTab == 'connections' && !openTripId && page.state.selectedItinerary}
+				{#each page.state.selectedItinerary.legs as leg, i (i)}
+					{#if isTransitLeg(leg)}
+						<TripPositionMarker {map} {leg} withEstimate={false} />
+					{/if}
+				{/each}
 			{/if}
 
 			{#if from && activeTab == 'connections'}

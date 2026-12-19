@@ -2,6 +2,8 @@ import { expect, test, type Locator } from '@playwright/test';
 
 test.use({
 	viewport: { width: 412, height: 900 },
+	// A touch screen, whose coarse pointer puts the control over the field.
+	hasTouch: true,
 	timezoneId: 'Europe/Dublin',
 	contextOptions: { reducedMotion: 'reduce' }
 });

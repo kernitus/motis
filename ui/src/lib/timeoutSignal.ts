@@ -9,3 +9,12 @@ export const timeoutSignal = (ms: number): AbortSignal => {
 	setTimeout(() => controller.abort(new DOMException('The request timed out', 'TimeoutError')), ms);
 	return controller.signal;
 };
+
+/**
+ * How long a journey search may stay unanswered before it has failed. It is
+ * shorter than the minute between searches that follow the clock, so that a
+ * stalled planner makes the journeys stale after the same two minutes as a
+ * failing one. Earlier and later pages have the same limit, because a search
+ * the user asks for waits for the pages still loading.
+ */
+export const journeySearchTimeout = 45_000;

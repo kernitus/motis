@@ -8,12 +8,7 @@
 	import type { VehiclePosition } from '@motis-project/motis-client';
 	import { Tooltip } from 'bits-ui';
 	import { t } from '$lib/i18n/translation';
-	import {
-		vehicleClock,
-		vehiclePositionAge,
-		vehiclePositionStaleAfter,
-		isValidObservation
-	} from '$lib/vehicleClock';
+	import { describeObservation, isValidObservation, vehicleClock } from '$lib/vehicleClock';
 	import { buttonVariants } from '$lib/components/ui/button';
 	import { formatDate, formatTime, getTz, isSameDay } from '$lib/toDateTime';
 
@@ -25,10 +20,9 @@
 	let open = $state(false);
 	const observedAt = $derived(new Date(position.observedAt));
 	const nearbyName = $derived(position.nearbyStopName || position.nearbyStreetName);
-	const age = $derived($vehicleClock - observedAt.getTime());
-	const stale = $derived(age >= vehiclePositionStaleAfter);
 	const valid = $derived(isValidObservation(position, $vehicleClock));
-	const relativeAge = $derived(vehiclePositionAge(position.observedAt, $vehicleClock));
+	const observation = $derived(describeObservation(position, $vehicleClock));
+	const stale = $derived(observation.stale);
 </script>
 
 {#if valid}
@@ -58,13 +52,7 @@
 				class="z-50 max-w-[min(16rem,calc(100vw_-_1rem))] rounded-md border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md"
 			>
 				{@const offset = getTz(observedAt, timeZone)}
-				<p class="font-medium">
-					{#if stale}
-						{t.vehiclePosition.staleReport} · {relativeAge}
-					{:else}
-						{age < 60_000 ? t.vehiclePosition.justSeen : t.vehiclePosition.lastSeen(relativeAge)}
-					{/if}
-				</p>
+				<p class="font-medium">{observation.label}</p>
 				<p class="text-muted-foreground">
 					<time datetime={position.observedAt}>
 						{isSameDay(observedAt, new Date($vehicleClock), timeZone)

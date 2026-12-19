@@ -8,6 +8,7 @@ import type {
 import type { Location } from '$lib/Location';
 import polyline from '@mapbox/polyline';
 import type { RequestResult } from '@hey-api/client-fetch';
+import { updateVehicleClock } from '$lib/vehicleClock';
 
 export const isTransitLeg = (leg: Leg) => !!leg.displayName;
 export const isRelevantLeg = (leg: Leg) => leg.duration !== 0 || isTransitLeg(leg);
@@ -102,6 +103,9 @@ export const preprocessItinerary = (from: Location, to: Location) => {
 		}
 		r.data.itineraries.forEach((it) => updateItinerary(it, from, to));
 		r.data.direct.forEach((it) => updateItinerary(it, from, to));
+		// Every page of journeys passes through here, including those added while the
+		// list stays shown, so a report made since the last tick is marked at once.
+		updateVehicleClock();
 		return r.data;
 	};
 };

@@ -18,8 +18,12 @@ export type Translations = {
 	scheduledTime: string;
 	// Returns a time field to following the clock.
 	useCurrentTime: string;
+	// Beside a time field that follows the clock: searches again from now.
+	searchAgain: string;
 	// Beside results whose refreshing has failed for a while.
 	notUpdatedSince: (time: string) => string;
+	// In the same place, when a search the user asked for has failed.
+	searchFailed: (time: string) => string;
 	// The number on a stop's pole, read out beside its name.
 	stopNumber: (code: string) => string;
 	// The numbers of a stop that groups several poles, read out as a list.

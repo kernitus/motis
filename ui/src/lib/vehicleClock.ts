@@ -1,6 +1,6 @@
 import type { VehiclePosition } from '@motis-project/motis-client';
 import { readable } from 'svelte/store';
-import { language } from '$lib/i18n/translation';
+import { language, t } from '$lib/i18n/translation';
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -44,6 +44,22 @@ export function vehiclePositionAge(observedAt: string, now: number): string {
 	if (age < hour) return relativeTime.format(-Math.floor(age / minute), 'minute');
 	if (age < day) return relativeTime.format(-Math.floor(age / hour), 'hour');
 	return relativeTime.format(-Math.floor(age / day), 'day');
+}
+
+/** Whether a report has gone stale by `now`, and how to say when it was made. */
+export function describeObservation(
+	position: VehiclePosition,
+	now: number
+): { stale: boolean; label: string } {
+	const age = now - Date.parse(position.observedAt);
+	const relativeAge = vehiclePositionAge(position.observedAt, now);
+	if (age >= vehiclePositionStaleAfter) {
+		return { stale: true, label: `${t.vehiclePosition.staleReport} · ${relativeAge}` };
+	}
+	return {
+		stale: false,
+		label: age < minute ? t.vehiclePosition.justSeen : t.vehiclePosition.lastSeen(relativeAge)
+	};
 }
 
 export function hasValidCoordinates({ lat, lon }: { lat: number; lon: number }): boolean {

@@ -48,7 +48,7 @@
 		upcomingStopIndex,
 		type TripProgress
 	} from './tripProgress';
-	import { vehicleClock, vehiclePositionAge, vehiclePositionStaleAfter } from './vehicleClock';
+	import { describeObservation, vehicleClock } from './vehicleClock';
 	const {
 		itinerary
 	}: {
@@ -102,9 +102,6 @@
 			? t.vehiclePosition.near(name)
 			: `${coordinates.format(lat)}, ${coordinates.format(lon)}`;
 	};
-
-	const isStale = (position: VehiclePosition, now: number) =>
-		now - Date.parse(position.observedAt) >= vehiclePositionStaleAfter;
 
 	const markerAt = (progress: TripProgress | undefined, index: number) => {
 		if (progress?.stopIndex === index) {
@@ -238,7 +235,10 @@
 				: '-left-7 sm:-left-9'} {marker.between ? '-top-2' : 'top-0.5'}"
 		>
 			{#if marker.progress.kind === 'observed'}
-				<VehicleSignal stale={isStale(marker.progress.position, $vehicleClock)} class="size-4" />
+				<VehicleSignal
+					stale={describeObservation(marker.progress.position, $vehicleClock).stale}
+					class="size-4"
+				/>
 			{:else}
 				<Clock3 class="size-4 text-muted-foreground" />
 			{/if}
@@ -265,18 +265,11 @@
 	{@const estimate = progress.kind === 'observed' ? progress.estimate : progress}
 	<div class="mb-2 mt-4 space-y-2 pr-4 text-sm">
 		{#if progress.kind === 'observed'}
-			{@const age = vehiclePositionAge(progress.position.observedAt, $vehicleClock)}
 			<div class="flex min-w-0 items-center gap-1.5">
 				<VehiclePositionIndicator position={progress.position} {timeZone} />
 				<div class="min-w-0">
 					<p class="font-medium">
-						{#if isStale(progress.position, $vehicleClock)}
-							{t.vehiclePosition.staleReport} · {age}
-						{:else if $vehicleClock - Date.parse(progress.position.observedAt) < 60_000}
-							{t.vehiclePosition.justSeen}
-						{:else}
-							{t.vehiclePosition.lastSeen(age)}
-						{/if}
+						{describeObservation(progress.position, $vehicleClock).label}
 					</p>
 					<p class="break-words text-muted-foreground">
 						{@render revealLocation(observationPlace(progress), legIndex, progress.stopIndex)}
@@ -528,7 +521,7 @@
 		{@const rowId = (index: number) => (l.tripId ? callId(i, index) : undefined)}
 		{#if isTransitLeg(l) || l.tripId}
 			<div class="w-full flex justify-between items-center space-x-1">
-				<Route {onClickTrip} {l} />
+				<Route {onClickTrip} {l} vehiclePosition={l.vehiclePosition} />
 				{#if pred && (pred.from.track || isRelevantLeg(pred)) && (i != 1 || isTransitLeg(pred))}
 					<div class="border-t h-0 grow shrink"></div>
 					<div class="text-sm text-muted-foreground leading-none px-2 text-center">

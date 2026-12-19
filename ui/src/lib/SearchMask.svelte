@@ -27,6 +27,9 @@
 		time = $bindable(),
 		followingClock,
 		onFollowClock,
+		onSearchAgain,
+		searchingAgain,
+		searchAgainDisabled,
 		arriveBy = $bindable(),
 		pedestrianProfile = $bindable(),
 		useRoutedTransfers = $bindable(),
@@ -77,6 +80,9 @@
 		time: Date;
 		followingClock: boolean;
 		onFollowClock: () => void;
+		onSearchAgain: () => void;
+		searchingAgain: boolean;
+		searchAgainDisabled: boolean;
 		arriveBy: boolean;
 		pedestrianProfile: PedestrianProfile;
 		useRoutedTransfers: boolean;
@@ -187,7 +193,14 @@
 		<ArrowUpDown class="w-5 h-5" />
 	</Button>
 	<div class="flex min-h-0 flex-row gap-2 flex-wrap">
-		<DateInput bind:value={time} {followingClock} {onFollowClock} />
+		<DateInput
+			bind:value={time}
+			{followingClock}
+			{onFollowClock}
+			{onSearchAgain}
+			{searchingAgain}
+			{searchAgainDisabled}
+		/>
 		<DepartureArrivalSwitch bind:arriveBy />
 		<AdvancedOptions
 			{serverConfig}

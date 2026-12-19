@@ -10,7 +10,10 @@ const translations: Translations = {
 	changedJourneyNotUpdated: 'Podróż ze zmienionym odcinkiem nie jest odświeżana',
 	scheduledTime: 'Planowo',
 	useCurrentTime: 'Użyj bieżącej godziny',
+	searchAgain: 'Szukaj ponownie',
 	notUpdatedSince: (time) => `Nie zaktualizowano od ${time}`,
+	searchFailed: (time) =>
+		`Wyszukiwanie nie powiodło się. Wyświetlane połączenia są z godz. ${time}.`,
 	stopNumber: (code) => `Numer przystanku ${code}`,
 	stopNumbers: (codes) => `Numery przystanków ${codes}`,
 	transfers: 'przesiadki',

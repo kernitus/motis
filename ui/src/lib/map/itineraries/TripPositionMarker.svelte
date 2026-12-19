@@ -7,10 +7,22 @@
 	import { hasValidCoordinates, vehicleClock } from '$lib/vehicleClock';
 	import VehiclePosition from '$lib/VehiclePosition.svelte';
 
-	let { map, leg }: { map: TransitMap; leg: Leg } = $props();
+	let {
+		map,
+		leg,
+		withEstimate = true
+	}: {
+		map: TransitMap;
+		leg: Leg;
+		// Without it only a reported position is drawn, as for each leg of a
+		// journey, where a marker for every estimate would crowd the map.
+		withEstimate?: boolean;
+	} = $props();
 	const progress = $derived(getTripProgress(leg, $vehicleClock));
 	const observed = $derived(progress?.kind === 'observed' ? progress : undefined);
-	const estimate = $derived(progress?.kind === 'estimated' ? progress : observed?.estimate);
+	const estimate = $derived(
+		!withEstimate ? undefined : progress?.kind === 'estimated' ? progress : observed?.estimate
+	);
 
 	function placeMarker(node: HTMLElement, coordinates: [number, number]) {
 		const marker = new Marker({ element: node }).setLngLat(coordinates).addTo(map);

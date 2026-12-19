@@ -21,7 +21,9 @@
 	import { LoaderCircle } from '@lucide/svelte';
 	import { t } from '$lib/i18n/translation';
 	import DirectConnection from '$lib/DirectConnection.svelte';
+	import VehicleSignalBadge from '$lib/VehicleSignalBadge.svelte';
 	import type { RequestResult } from '@hey-api/client-fetch';
+	import { journeySearchTimeout, timeoutSignal } from '$lib/timeoutSignal';
 
 	let {
 		routingResponses = $bindable(),
@@ -56,7 +58,7 @@
 
 {#snippet legSummary(l: Leg)}
 	<div
-		class="flex items-center py-1 px-2 rounded-lg font-bold text-sm h-8 text-nowrap"
+		class="relative flex items-center py-1 px-2 rounded-lg font-bold text-sm h-8 text-nowrap"
 		style={routeColor(l)}
 	>
 		<svg class="relative mr-1 w-4 h-4 rounded-full">
@@ -67,6 +69,7 @@
 		{:else}
 			{formatDurationSec(l.duration)}
 		{/if}
+		<VehicleSignalBadge position={l.vehiclePosition} />
 	</div>
 {/snippet}
 
@@ -105,7 +108,8 @@
 										routingResponses = [
 											throwOnError(
 												plan({
-													query: { ...baseQuery.query, pageCursor: r.previousPageCursor }
+													query: { ...baseQuery.query, pageCursor: r.previousPageCursor },
+													signal: timeoutSignal(journeySearchTimeout)
 												})
 											).then(updateStartDest),
 											...routingResponses
@@ -199,7 +203,8 @@
 											...routingResponses,
 											throwOnError(
 												plan({
-													query: { ...baseQuery.query, pageCursor: r.nextPageCursor }
+													query: { ...baseQuery.query, pageCursor: r.nextPageCursor },
+													signal: timeoutSignal(journeySearchTimeout)
 												})
 											).then(updateStartDest)
 										];
