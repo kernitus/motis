@@ -685,9 +685,7 @@ api::Itinerary reconstruct_itinerary(
     n::lang_t const& lang,
     std::size_t const num_leg_alternatives,
     n::routing::clasz_mask_t const allowed_claszes,
-    bool const require_bike_transport,
-    bool const require_car_transport,
-    bool const no_compulsory_reservation,
+    n::routing::filter_mask_t const required_filters,
     n::profile_idx_t const prf_idx,
     first_last_mile_options const& flm,
     std::vector<n::provider_idx_t> const& allowed_providers,
@@ -904,9 +902,7 @@ api::Itinerary reconstruct_itinerary(
         stop_times_ep.tt_, rt.rtt_.get(),
         n::routing::query{.prf_idx_ = safe_prf_idx,
                           .allowed_claszes_ = allowed_claszes,
-                          .required_filters_ = get_required_filters(
-                              require_bike_transport, require_car_transport,
-                              no_compulsory_reservation),
+                          .required_filters_ = required_filters,
                           .allowed_providers_ = allowed_providers},
         has_prev_transit ? change_location(*legs[i - 2U].transit_, true)
                          : n::location_idx_t::invalid(),

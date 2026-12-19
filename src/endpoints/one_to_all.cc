@@ -123,7 +123,7 @@ api::Reachable one_to_all::operator()(boost::urls::url_view const& url) const {
       .prf_idx_ = get_profile_idx(tt_, query),
       .allowed_claszes_ = to_clasz_mask(query.transitModes_),
       .required_filters_ = get_required_filters(query),
-      .transfer_time_settings_ = get_transfer_time_settings(query),
+      .transfer_time_settings_ = get_transfer_time_settings(tt_, query),
   };
 
   auto const state =
@@ -139,9 +139,11 @@ api::Reachable one_to_all::operator()(boost::urls::url_view const& url) const {
   }
 
   auto const max_results = config_.get_limits().onetoall_max_results_;
-  utl::verify<net::too_many_exception>(reachable.count() <= max_results,
-                                       "too many results: {} > {}",
-                                       reachable.count(), max_results);
+  utl::verify<net::too_many_exception>(
+      reachable.count() <= max_results,
+      "too many results: {} > {}. The server admin can change this limit in "
+      "config.yml with 'onetoall_max_results'. See documentation for details.",
+      reachable.count(), max_results);
 
   auto all = std::vector<api::ReachablePlace>{};
   all.reserve(reachable.count());

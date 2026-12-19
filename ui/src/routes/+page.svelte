@@ -1247,6 +1247,9 @@
 		});
 	}
 
+	const isInView = (box: maplibregl.LngLatBounds, map: maplibregl.Map) =>
+		map.getBounds().intersects(box);
+
 	const flyToItineraries = (
 		itineraries: Itinerary[],
 		map: maplibregl.Map,
@@ -1264,6 +1267,9 @@
 			});
 		});
 		if (observed) box.extend(observed);
+		if (isInView(box, map)) {
+			return;
+		}
 		map.flyTo({
 			...map.cameraForBounds(box, {
 				padding: {
@@ -1278,11 +1284,15 @@
 
 	let lastFlownTo: Match | undefined = undefined;
 	const flyToLocation = (location: Location, zoom: number = 18) => {
-		if (location.match == lastFlownTo) {
+		if (!map || !location.match || location.match == lastFlownTo) {
 			return;
 		}
 		lastFlownTo = location.match;
-		map?.flyTo({ center: location.match, zoom });
+		const center = maplibregl.LngLat.convert(location.match);
+		if (isInView(new maplibregl.LngLatBounds(center, center), map)) {
+			return;
+		}
+		map.flyTo({ center, zoom });
 	};
 
 	// Show the whole reachable area instead of zooming onto the start position.
@@ -1309,6 +1319,9 @@
 		}
 		lastFittedIsochrones = data;
 		const box = isochronesBounds(data);
+		if (isInView(box, map)) {
+			return;
+		}
 		const camera = map.cameraForBounds(box, {
 			maxZoom: 15, // keeps a single reachable place from zooming to street level
 			padding: {
