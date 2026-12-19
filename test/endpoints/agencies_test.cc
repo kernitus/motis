@@ -206,6 +206,41 @@ TEST(motis, plan_with_selected_operators) {
   EXPECT_THROW(plan(url), net::bad_request_exception);
 }
 
+TEST(motis, plan_with_selected_operators_tb) {
+  auto const path = "test/data_operator_selection_tb";
+  auto ec = std::error_code{};
+  std::filesystem::remove_all(path, ec);
+
+  auto const c =
+      config{.timetable_ =
+                 config::timetable{
+                     .first_day_ = "2024-12-15",
+                     .num_days_ = 1,
+                     .tb_ = true,
+                     .datasets_ = {{"test", {.path_ = kOperatorTimetable}}}},
+             .street_routing_ = false};
+  import(c, path);
+  auto d = data{path, c};
+  ASSERT_NE(nullptr, d.tbd_);
+
+  auto const plan = utl::init_from<ep::routing>(d).value();
+  auto url = boost::urls::url{
+      "/api/v6/plan?fromPlace=test_A&toPlace=test_C&time=2024-12-15T10:00:00Z"
+      "&searchWindow=3600&numItineraries=1&maxItineraries=1"
+      "&timetableView=false&allowedAgencies=test_local%252Ccity,test_rail"};
+  auto const expected =
+      std::vector<std::string>{"test_local%2Ccity", "test_rail"};
+
+  // PONG does not apply without the timetable view, so the operator filter
+  // must steer the search to RAPTOR, whichever algorithm was requested.
+  for (auto const* algorithm : {"PONG", "TB"}) {
+    url.params().set("algorithm", algorithm);
+    auto const filtered = plan(url);
+    ASSERT_EQ(filtered.itineraries_.size(), 1U) << algorithm;
+    EXPECT_EQ(operators(filtered.itineraries_.front()), expected) << algorithm;
+  }
+}
+
 TEST(motis, operator_lookup) {
   auto const path = "test/data_operator_lookup";
   auto ec = std::error_code{};

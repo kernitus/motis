@@ -1159,10 +1159,7 @@ api::plan_response routing::route(api::plan_params const& query,
                {"n_td_dest_offsets", q.td_dest_.size()}};
 
     auto r = n::routing::routing_result{};
-    auto algorithm = query.algorithm_ == api::algorithmEnum::TB &&
-                             !q.allowed_providers_.empty()
-                         ? api::algorithmEnum::RAPTOR
-                         : query.algorithm_;
+    auto algorithm = query.algorithm_;
     auto search_state = n::routing::search_state{};
     auto gpu_journeys = std::optional<std::vector<n::routing::journey>>{};
 #if defined(NIGIRI_CUDA)
@@ -1229,7 +1226,7 @@ api::plan_response routing::route(api::plan_params const& query,
                  q.allowed_claszes_ != n::routing::all_clasz_allowed() ||
                  !q.td_start_.empty() || !q.td_dest_.empty() ||
                  !q.transfer_time_settings_.default_ || !q.via_stops_.empty() ||
-                 q.required_filters_ != 0U) {
+                 q.required_filters_ != 0U || !q.allowed_providers_.empty()) {
         auto raptor_state = n::routing::raptor_state{};
         r = n::routing::raptor_search(
             *tt_, rtt, search_state, raptor_state, q,
