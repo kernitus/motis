@@ -1267,9 +1267,8 @@
 			});
 		});
 		if (observed) box.extend(observed);
-		if (isInView(box, map)) {
-			return;
-		}
+		// Unlike a stop or an isochrone, a journey is framed even when it is already
+		// in view: at a regional zoom it would otherwise stay a few pixels wide.
 		map.flyTo({
 			...map.cameraForBounds(box, {
 				padding: {
