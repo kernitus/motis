@@ -541,6 +541,11 @@
 	let pedestrianSpeed = $state(
 		parseFloatOr(urlParams?.get('pedestrianSpeed'), defaultQuery.pedestrianSpeed)
 	) as PedestrianSpeed;
+	// The server's own speed depends on the profile and is slower for a wheelchair,
+	// so requests name a speed only when the user has chosen another one.
+	let requestedPedestrianSpeed = $derived(
+		pedestrianSpeed == defaultQuery.pedestrianSpeed ? undefined : pedestrianSpeed
+	);
 	let cyclingSpeed = $state(
 		parseFloatOr(urlParams?.get('cyclingSpeed'), defaultQuery.cyclingSpeed)
 	) as CyclingSpeed;
@@ -738,7 +743,7 @@
 						maxTransfers: maxTransfers,
 						additionalTransferTime,
 						cyclingSpeed,
-						pedestrianSpeed,
+						pedestrianSpeed: requestedPedestrianSpeed,
 						transferTimeFactor,
 						maxMatchingDistance: pedestrianProfile == 'WHEELCHAIR' ? 8 : 250,
 						maxPreTransitTime,
@@ -794,7 +799,7 @@
 		ignorePostTransitRentalReturnConstraints,
 		elevationCosts,
 		cyclingSpeed,
-		pedestrianSpeed,
+		pedestrianSpeed: requestedPedestrianSpeed,
 		maxMatchingDistance: pedestrianProfile == 'WHEELCHAIR' ? 8 : 250,
 		maxPreTransitTime,
 		maxPostTransitTime
@@ -811,7 +816,7 @@
 						maxTransfers,
 						arriveBy,
 						cyclingSpeed,
-						pedestrianSpeed,
+						pedestrianSpeed: requestedPedestrianSpeed,
 						transferTimeFactor,
 						additionalTransferTime,
 						useRoutedTransfers,
