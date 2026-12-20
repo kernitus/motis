@@ -925,9 +925,8 @@ api::plan_response routing::route(api::plan_params const& query,
       config_.get_limits().plan_max_search_window_minutes_);
 
   auto const max_transfers =
-      query.maxTransfers_.has_value() &&
-              *query.maxTransfers_ <= n::routing::kMaxTransfers
-          ? (*query.maxTransfers_ - (api_version < 3 ? 1 : 0))
+      query.maxTransfers_ < n::routing::kMaxTransfers
+          ? query.maxTransfers_ - (api_version < 3 ? 1 : 0)
           : n::routing::kMaxTransfers;
   auto const osr_params = get_osr_parameters(query);
   auto const detailed_transfers =
@@ -1311,6 +1310,7 @@ api::plan_response routing::route(api::plan_params const& query,
                                         : nullptr);
         });
 
+    auto const pageable = !std::holds_alternative<n::unixtime_t>(q.start_time_);
     return {
         .debugOutput_ = join_meta(
             std::move(prepare_stats), std::move(query_stats), algo_stats,
@@ -1321,9 +1321,12 @@ api::plan_response routing::route(api::plan_params const& query,
         .direct_ = std::move(direct),
         .itineraries_ = std::move(itineraries),
         .previousPageCursor_ =
-            fmt::format("EARLIER|{}", to_seconds(search_interval.from_)),
+            pageable
+                ? fmt::format("EARLIER|{}", to_seconds(search_interval.from_))
+                : std::string{},
         .nextPageCursor_ =
-            fmt::format("LATER|{}", to_seconds(search_interval.to_)),
+            pageable ? fmt::format("LATER|{}", to_seconds(search_interval.to_))
+                     : std::string{},
     };
   }
 

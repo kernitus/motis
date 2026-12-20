@@ -7,6 +7,7 @@ import { trip } from '@motis-project/motis-client';
 import { selectTrip } from './preprocessItinerary';
 import { language, t } from './i18n/translation';
 import { tick } from 'svelte';
+import { isSpecDefault } from './defaults';
 
 export function cn(...inputs: ClassValue[]) {
 	return twMerge(clsx(inputs));
@@ -49,7 +50,11 @@ export const pushStateWithQueryString = async (
 	preserveFromUrl(queryParams, 'light');
 	preserveFromUrl(queryParams, 'motis');
 	preserveFromUrl(queryParams, 'language');
-	const params = new URLSearchParams(queryParams);
+	const params = new URLSearchParams(
+		Object.entries(queryParams).filter(
+			([key, value]) => value !== undefined && !isSpecDefault(key, value)
+		)
+	);
 	const updateState = replace ? replaceState : pushState;
 	try {
 		updateState('?' + params.toString(), newState);
