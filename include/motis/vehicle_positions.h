@@ -51,11 +51,12 @@ struct vehicle_position_updates {
       transit_realtime::FeedMessage&,
       std::optional<date::sys_seconds> live_time);
 
-  // Call this once per update cycle, after all feeds have been applied. It also
-  // records where the vehicles are, for the predictions of the next cycle.
+  // Call this once per update cycle, after all feeds have been applied. It
+  // writes the vehicle positions to the real-time timetable and records where
+  // the vehicles are, for the predictions of the next cycle.
   std::unique_ptr<vehicle_position_index> snapshot(
       nigiri::timetable const&,
-      nigiri::rt_timetable const&,
+      nigiri::rt_timetable&,
       tag_lookup const&,
       std::optional<date::sys_seconds> live_time,
       osr::ways const* = nullptr,
