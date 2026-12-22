@@ -31,6 +31,7 @@
 	import { getModeName } from '$lib/getModeName';
 	import { language, t } from '$lib/i18n/translation';
 	import { isRealtime } from '$lib/timeOffset';
+	import { getMissedMinutes, isVehicleLeg } from '$lib/missedConnection';
 	import { isRelevantLeg, isTransitLeg } from '$lib/preprocessItinerary';
 	import { onClickStop, onClickTrip } from '$lib/utils';
 	import { normalizedContains } from '$lib/normalizedContains';
@@ -331,8 +332,8 @@
 	<div class="flex items-baseline w-full {textColor} {passedColor}">
 		<div
 			class="grid shrink-0 tabular-nums {hasVehiclePositions
-				? 'grid-cols-[4.5rem_minmax(4.25rem,max-content)] md:grid-cols-[4.75rem_minmax(4.75rem,max-content)]'
-				: 'grid-cols-[3.5rem_5.25rem] md:grid-cols-[4rem_5.5rem]'}"
+				? 'grid-cols-[minmax(4.5rem,max-content)_minmax(4.25rem,max-content)] md:grid-cols-[minmax(4.75rem,max-content)_minmax(4.75rem,max-content)]'
+				: 'grid-cols-[minmax(3.5rem,max-content)_minmax(5.25rem,max-content)] md:grid-cols-[minmax(4rem,max-content)_minmax(5.5rem,max-content)]'}"
 		>
 			<Time
 				variant="schedule"
@@ -341,6 +342,7 @@
 				{timestamp}
 				{scheduledTimestamp}
 				{vehiclePosition}
+				class="pr-1"
 			/>
 			<Time
 				variant="realtime"
@@ -516,13 +518,14 @@
 		{@const isLastPred = i == legs.length - 2}
 		{@const pred = i == 0 ? undefined : legs[i - 1]}
 		{@const next = isLast ? undefined : legs[i + 1]}
-		{@const prevTransitLeg = legs.slice(0, i).findLast((leg) => isTransitLeg(leg) || leg.tripId)}
+		{@const prevTransitLeg = legs.slice(0, i).findLast(isVehicleLeg)}
+		{@const missedMinutes = getMissedMinutes(legs, i)}
 		{@const progress = legProgress[i]}
 		{@const rowId = (index: number) => (l.tripId ? callId(i, index) : undefined)}
-		{#if isTransitLeg(l) || l.tripId}
+		{#if isVehicleLeg(l)}
 			<div class="w-full flex justify-between items-center space-x-1">
 				<Route {onClickTrip} {l} vehiclePosition={l.vehiclePosition} />
-				{#if pred && (pred.from.track || isRelevantLeg(pred)) && (i != 1 || isTransitLeg(pred))}
+				{#if pred && i != 1 && !isVehicleLeg(pred) && (pred.from.track || isRelevantLeg(pred))}
 					<div class="border-t h-0 grow shrink"></div>
 					<div class="text-sm text-muted-foreground leading-none px-2 text-center">
 						{#if pred.duration}
@@ -535,6 +538,22 @@
 				{/if}
 				<div class="border-t h-0 grow shrink"></div>
 			</div>
+			{#if prevTransitLeg}
+				<!-- Present while empty, so that assistive technology hears the warning when
+				it appears. A refresh that leaves its text as it is says nothing again. -->
+				<div
+					role="status"
+					class="relative left-4 border-l-4 pl-4 sm:pl-6"
+					style={routeBorderColor(l)}
+				>
+					{#if missedMinutes}
+						<p class="flex gap-2 pr-4 pt-3 text-sm font-bold text-amber-700 dark:text-amber-400">
+							<TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+							{t.missedConnection(formatDurationSec(missedMinutes * 60))}
+						</p>
+					{/if}
+				</div>
+			{/if}
 
 			<div class="pt-4 pb-2 pl-4 sm:pl-6 border-l-4 left-4 relative" style={routeBorderColor(l)}>
 				<div
@@ -545,7 +564,12 @@
 					{@render stopTimes(
 						l.startTime,
 						l.scheduledStartTime,
-						isRealtime(l.from.departureTimestampReason, l.realTime),
+						isRealtime(
+							l.from.departureTimestampReason,
+							l.realTime,
+							l.startTime,
+							l.scheduledStartTime
+						),
 						l.from,
 						l.mode,
 						-1,
@@ -620,7 +644,12 @@
 									{/if}
 									<Time
 										variant="compact"
-										isRealtime={isRealtime(transit.from.departureTimestampReason, transit.realTime)}
+										isRealtime={isRealtime(
+											transit.from.departureTimestampReason,
+											transit.realTime,
+											transit.startTime,
+											transit.scheduledStartTime
+										)}
 										timestamp={transit.startTime}
 										scheduledTimestamp={transit.scheduledStartTime}
 										timeZone={transit.from.tz}
@@ -628,7 +657,12 @@
 									<span aria-hidden="true">–</span>
 									<Time
 										variant="compact"
-										isRealtime={isRealtime(transit.to.arrivalTimestampReason, transit.realTime)}
+										isRealtime={isRealtime(
+											transit.to.arrivalTimestampReason,
+											transit.realTime,
+											transit.endTime,
+											transit.scheduledEndTime
+										)}
 										timestamp={transit.endTime}
 										scheduledTimestamp={transit.scheduledEndTime}
 										timeZone={transit.to.tz}
@@ -761,7 +795,7 @@
 									{@render stopTimes(
 										s.arrival!,
 										s.scheduledArrival!,
-										isRealtime(s.arrivalTimestampReason, l.realTime),
+										isRealtime(s.arrivalTimestampReason, l.realTime, s.arrival, s.scheduledArrival),
 										s,
 										l.mode,
 										0,
@@ -785,7 +819,7 @@
 						{@render stopTimes(
 							l.endTime!,
 							l.scheduledEndTime!,
-							isRealtime(l.to.arrivalTimestampReason, l.realTime),
+							isRealtime(l.to.arrivalTimestampReason, l.realTime, l.endTime, l.scheduledEndTime),
 							l.to,
 							l.mode,
 							1,
@@ -843,7 +877,13 @@
 			{@render stopTimes(
 				lastLeg!.endTime,
 				isTransitLeg(lastLeg!) ? lastLeg!.scheduledEndTime : lastLeg!.endTime,
-				isTransitLeg(lastLeg!) && isRealtime(lastLeg!.to.arrivalTimestampReason, lastLeg!.realTime),
+				isTransitLeg(lastLeg!) &&
+					isRealtime(
+						lastLeg!.to.arrivalTimestampReason,
+						lastLeg!.realTime,
+						lastLeg!.endTime,
+						lastLeg!.scheduledEndTime
+					),
 				lastLeg!.to,
 				lastLeg!.mode,
 				1,

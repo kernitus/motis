@@ -35,10 +35,9 @@ const earthRadiusMetres = 6_371_008.8;
 const stopTime = (time?: string, scheduled?: string, reason?: TimestampReason) => {
 	const estimated = Date.parse(time ?? '');
 	const fallback = Date.parse(scheduled ?? '');
-	if (reason === 'INCONSISTENT_RT' || (reason === 'NO_RT_DATA' && Number.isFinite(fallback))) {
-		return Number.isFinite(fallback) ? fallback : undefined;
+	if (Number.isFinite(estimated) && !(reason === 'NO_RT_DATA' && Number.isFinite(fallback))) {
+		return estimated;
 	}
-	if (Number.isFinite(estimated)) return estimated;
 	return Number.isFinite(fallback) ? fallback : undefined;
 };
 

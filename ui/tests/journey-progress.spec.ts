@@ -256,3 +256,39 @@ test('a leg whose vehicle has reached its end shows every one of its stops as pa
 		['Hill 2', 'Summit']
 	);
 });
+
+test('a leg that the server moved later itself is not shown as travelled before its shown times', async ({
+	page
+}) => {
+	// Half an hour later than its timetable, by which it would have arrived.
+	const later = (hhmm: string) => new Date(Date.parse(hhmm) + 30 * 60_000).toISOString();
+	const moved = [millGate, ...hill, summit].map(
+		(s): Place => ({
+			...s,
+			arrival: later(s.arrival!),
+			departure: later(s.departure!),
+			arrivalTimestampReason: 'INCONSISTENT_RT',
+			departureTimestampReason: 'INCONSISTENT_RT'
+		})
+	);
+	await openJourney(page, time('10:35'), () =>
+		journey([
+			transit('B1', [quay, ...bridge, mill]),
+			walk(mill, millGate, '10:12', '10:15'),
+			{
+				...transit('R7', moved),
+				scheduledStartTime: millGate.scheduledDeparture!,
+				scheduledEndTime: summit.scheduledArrival!
+			}
+		])
+	);
+	await expect(page.getByText('10:50+30')).toBeVisible();
+	await expect(page.getByText('11:00+30')).toBeVisible();
+	await expand(page, 5);
+	await expand(page, 2);
+	await expectPassedBefore(
+		page,
+		['Quay', 'Bridge 5', 'Mill'],
+		['Mill Gate', 'Hill 1', 'Hill 2', 'Summit']
+	);
+});

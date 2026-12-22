@@ -56,18 +56,28 @@ describe('trip progress', () => {
 		expect(at('00:10')).toBeUndefined();
 	});
 
-	it('leaves a skipped stop out of the estimate and falls back from an inconsistent prediction', () => {
+	it('does not finish a leg that the server moved later itself at its timetable time', () => {
+		const moved: Leg = {
+			...rail,
+			endTime: time('00:20'),
+			to: { ...terminal, arrivalTimestampReason: 'INCONSISTENT_RT' }
+		};
+		expect(hasFinishedLeg(moved, Date.parse(time('00:15')))).toBe(false);
+		expect(hasFinishedLeg(moved, Date.parse(time('00:20')))).toBe(true);
+	});
+
+	it('leaves a skipped stop out of the estimate and follows a time that the server moved itself', () => {
 		const skipped = { ...square, cancelled: true };
 		const updated: Place = {
 			...library,
-			arrival: time('23:40'),
-			departure: time('23:40'),
+			arrival: time('00:08'),
+			departure: time('00:08'),
 			scheduledArrival: library.arrival,
 			scheduledDeparture: library.departure,
 			arrivalTimestampReason: 'INCONSISTENT_RT',
 			departureTimestampReason: 'INCONSISTENT_RT'
 		};
-		expect(at('23:59', { ...rail, intermediateStops: [skipped, updated] })).toMatchObject({
+		expect(at('00:07', { ...rail, intermediateStops: [skipped, updated] })).toMatchObject({
 			kind: 'estimated',
 			stop: updated,
 			stopIndex: 2,
@@ -127,13 +137,7 @@ describe('trip progress', () => {
 			scheduledEndTime: time('10:19'),
 			intermediateStops: [
 				place('Square', square.lat, '10:14', '10:15'),
-				{
-					...place('Library', library.lat, '10:17', '10:17'),
-					scheduledArrival: time('10:07'),
-					scheduledDeparture: time('10:07'),
-					arrivalTimestampReason: 'INCONSISTENT_RT',
-					departureTimestampReason: 'INCONSISTENT_RT'
-				}
+				place('Library', library.lat, '10:07', '10:07')
 			]
 		};
 		expect(at('10:16', late)).toBeUndefined();

@@ -13,7 +13,12 @@
 	const { leg, class: className }: { leg: Leg; class?: string } = $props();
 
 	const minutes = $derived(
-		isRealtime(leg.from.departureTimestampReason, leg.realTime)
+		isRealtime(
+			leg.from.departureTimestampReason,
+			leg.realTime,
+			leg.startTime,
+			leg.scheduledStartTime
+		)
 			? minuteOffset(Date.parse(leg.startTime), Date.parse(leg.scheduledStartTime))
 			: 0
 	);

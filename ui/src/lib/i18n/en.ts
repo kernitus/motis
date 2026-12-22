@@ -11,6 +11,7 @@ const translations: Translations = {
 	scheduledTime: 'Scheduled',
 	lateAt: (minutes, stop) => `${minutes} late at ${stop}`,
 	earlyAt: (minutes, stop) => `${minutes} early at ${stop}`,
+	missedConnection: (minutes) => `Connection missed by ${minutes}`,
 	useCurrentTime: 'Use the current time',
 	searchAgain: 'Search again',
 	notUpdatedSince: (time) => `Not updated since ${time}`,

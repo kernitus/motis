@@ -119,10 +119,12 @@ const fetchData = async (query: Parameters<typeof trips>[0]) => {
 const eventOffset = (
 	reason: TimestampReason | undefined,
 	hasRealtime: boolean,
-	time: number,
+	time: string,
 	scheduledTime: string
 ): number | undefined =>
-	isRealtime(reason, hasRealtime) ? minuteOffset(time, Date.parse(scheduledTime)) : undefined;
+	isRealtime(reason, hasRealtime, time, scheduledTime)
+		? minuteOffset(Date.parse(time), Date.parse(scheduledTime))
+		: undefined;
 
 const processSegment = (s: TripSegment, precision: number): Segment => {
 	const departure = new Date(s.departure).getTime();
@@ -176,7 +178,7 @@ const processSegment = (s: TripSegment, precision: number): Segment => {
 				offsetMinutes: eventOffset(
 					s.from.departureTimestampReason,
 					s.realTime,
-					departure,
+					s.departure,
 					s.scheduledDeparture
 				)
 			},
@@ -188,7 +190,7 @@ const processSegment = (s: TripSegment, precision: number): Segment => {
 				offsetMinutes: eventOffset(
 					s.to.arrivalTimestampReason,
 					s.realTime,
-					arrival,
+					s.arrival,
 					s.scheduledArrival
 				)
 			}

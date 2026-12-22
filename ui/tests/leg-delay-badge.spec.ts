@@ -57,11 +57,11 @@ function bus(
 	};
 }
 
-// Bus 41 is tracked and late, bus 16 is late without a tracked vehicle, bus 17
-// is early and bus 19 is on time. Bus 25 carries times four minutes late that the
-// server marks as inconsistent, so they must not count as real-time.
+// Bus 52 is tracked and late, bus 16 is late without a tracked vehicle, bus 17
+// is early and bus 19 is on time. The server moved bus 25 four minutes later itself
+// and marks its times as inconsistent; journeys are planned with them all the same.
 const legs = [
-	bus('41', museum, market, '00:05', '00:20', 29, tracked),
+	bus('52', museum, market, '00:05', '00:20', 22, tracked),
 	bus('16', market, harbour, '00:55', '01:10', 7),
 	bus('17', harbour, college, '01:20', '01:30', -2),
 	bus('19', college, station, '01:35', '01:45', 0),
@@ -148,11 +148,11 @@ for (const viewport of [
 		await page.setViewportSize(viewport);
 		await search(page);
 
-		const live = chip(page, '41');
+		const live = chip(page, '52');
 		await expect(marker(live)).toHaveAccessibleName(/^Last seen 2 min\.? ago$/);
-		await expect(delay(live)).toHaveText('+29');
-		await expect(delay(live)).toHaveAccessibleName('29 minutes late at Museum');
-		await expect(delay(live)).toHaveAttribute('title', '29 minutes late at Museum');
+		await expect(delay(live)).toHaveText('+22');
+		await expect(delay(live)).toHaveAccessibleName('22 minutes late at Museum');
+		await expect(delay(live)).toHaveAttribute('title', '22 minutes late at Museum');
 
 		const untracked = chip(page, '16');
 		await expect(marker(untracked)).toHaveCount(0);
@@ -163,12 +163,15 @@ for (const viewport of [
 		await expect(delay(chip(page, '17'))).toHaveAccessibleName('2 minutes early at Harbour');
 
 		await expect(delay(chip(page, '19'))).toHaveCount(0);
-		await expect(delay(chip(page, '25'))).toHaveCount(0);
+
+		const moved = chip(page, '25');
+		await expect(delay(moved)).toHaveText('+4');
+		await expect(delay(moved)).toHaveAccessibleName('4 minutes late at Station');
 
 		// The result read as a button names each offset after its leg.
 		await expect(
 			page.getByRole('button', {
-				name: /41 Last seen 2 min\.? ago 29 minutes late at Museum 16 7 minutes late at Market 17 2 minutes early at Harbour 19 25/
+				name: /52 Last seen 2 min\.? ago 22 minutes late at Museum 16 7 minutes late at Market 17 2 minutes early at Harbour 19 25 4 minutes late at Station/
 			})
 		).toBeVisible();
 
@@ -178,7 +181,7 @@ for (const viewport of [
 			scope.evaluateAll((elements) => elements.map((e) => e.getBoundingClientRect().toJSON()));
 		const offsets: DOMRect[] = await box(page.getByRole('img', { name: / (late|early) at / }));
 		const markers: DOMRect[] = await box(page.getByRole('img', { name: /^Last seen/ }));
-		expect(offsets).toHaveLength(8);
+		expect(offsets).toHaveLength(9);
 		expect(markers).toHaveLength(6);
 		for (const offset of offsets) {
 			for (const live of markers) {

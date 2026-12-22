@@ -11,6 +11,7 @@ const translations: Translations = {
 	scheduledTime: 'По разписание',
 	lateAt: (minutes, stop) => `Закъснение ${minutes} на спирка ${stop}`,
 	earlyAt: (minutes, stop) => `${minutes} по-рано на спирка ${stop}`,
+	missedConnection: (minutes) => `Връзката е изпусната с ${minutes}`,
 	useCurrentTime: 'Използвай текущия час',
 	searchAgain: 'Търси отново',
 	notUpdatedSince: (time) => `Не е обновено от ${time}`,

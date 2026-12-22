@@ -285,7 +285,9 @@
 			{@const vehiclePosition = stopTime.tripCancelled ? undefined : stopTime.vehiclePosition}
 			{@const realtime = isRealtime(
 				arriveBy ? stopTime.place.arrivalTimestampReason : stopTime.place.departureTimestampReason,
-				stopTime.realTime
+				stopTime.realTime,
+				timestamp,
+				scheduledTimestamp
 			)}
 			{@const previous = pages.previous(r, rI, i)}
 			<DaySeparator

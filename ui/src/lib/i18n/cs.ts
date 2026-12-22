@@ -11,6 +11,7 @@ const translations: Translations = {
 	scheduledTime: 'Podle jízdního řádu',
 	lateAt: (minutes, stop) => `Zpoždění ${minutes} v zastávce ${stop}`,
 	earlyAt: (minutes, stop) => `${minutes} před časem v zastávce ${stop}`,
+	missedConnection: (minutes) => `Přestup nestihnete o ${minutes}`,
 	useCurrentTime: 'Použít aktuální čas',
 	searchAgain: 'Hledat znovu',
 	notUpdatedSince: (time) => `Neaktualizováno od ${time}`,

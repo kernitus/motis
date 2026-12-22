@@ -1,7 +1,22 @@
 import type { TimestampReason } from '@motis-project/motis-client';
 
-export const isRealtime = (reason: TimestampReason | undefined, fallback: boolean): boolean =>
-	reason === undefined ? fallback : reason !== 'NO_RT_DATA' && reason !== 'INCONSISTENT_RT';
+/**
+ * Whether to show an event's time as a live one. The server moves some events
+ * itself, for example to keep a vehicle's stops in order, and plans with the
+ * result. No report confirms such a time, so it counts as live only where it
+ * differs from the timetable on the clock.
+ */
+export function isRealtime(
+	reason: TimestampReason | undefined,
+	fallback: boolean,
+	time: string | undefined,
+	scheduledTime: string | undefined
+): boolean {
+	if (reason === 'INCONSISTENT_RT') {
+		return !!minuteOffset(Date.parse(time ?? ''), Date.parse(scheduledTime ?? ''));
+	}
+	return reason === undefined ? fallback : reason !== 'NO_RT_DATA';
+}
 
 // Compare the minute boundaries shown on the clock, even when the feed supplies seconds.
 export function minuteOffset(actualMs: number, scheduledMs: number): number {

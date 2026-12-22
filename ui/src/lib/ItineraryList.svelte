@@ -149,7 +149,12 @@
 											<div class="text-xs font-bold uppercase text-slate-400">{t.departure}</div>
 											<Time
 												isRealtime={startsOnTransit &&
-													isRealtime(first.from.departureTimestampReason, first.realTime)}
+													isRealtime(
+														first.from.departureTimestampReason,
+														first.realTime,
+														first.startTime,
+														first.scheduledStartTime
+													)}
 												timestamp={it.startTime}
 												scheduledTimestamp={startsOnTransit
 													? first.scheduledStartTime
@@ -163,7 +168,12 @@
 											<div class="text-xs font-bold uppercase text-slate-400">{t.arrival}</div>
 											<Time
 												isRealtime={endsOnTransit &&
-													isRealtime(last.to.arrivalTimestampReason, last.realTime)}
+													isRealtime(
+														last.to.arrivalTimestampReason,
+														last.realTime,
+														last.endTime,
+														last.scheduledEndTime
+													)}
 												timestamp={it.endTime}
 												scheduledTimestamp={endsOnTransit ? last.scheduledEndTime : it.endTime}
 												variant="realtime-show-always"
