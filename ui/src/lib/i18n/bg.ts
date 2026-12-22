@@ -9,6 +9,8 @@ const translations: Translations = {
 	refreshItinerary: 'Обнови пътуването',
 	changedJourneyNotUpdated: 'Пътуване с променен участък не се обновява',
 	scheduledTime: 'По разписание',
+	lateAt: (minutes, stop) => `Закъснение ${minutes} на спирка ${stop}`,
+	earlyAt: (minutes, stop) => `${minutes} по-рано на спирка ${stop}`,
 	useCurrentTime: 'Използвай текущия час',
 	searchAgain: 'Търси отново',
 	notUpdatedSince: (time) => `Не е обновено от ${time}`,

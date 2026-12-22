@@ -9,6 +9,8 @@ const translations: Translations = {
 	refreshItinerary: 'Verbindung aktualisieren',
 	changedJourneyNotUpdated: 'Eine Verbindung mit geändertem Teilabschnitt wird nicht aktualisiert',
 	scheduledTime: 'Planmäßig',
+	lateAt: (minutes, stop) => `${minutes} Verspätung ab ${stop}`,
+	earlyAt: (minutes, stop) => `${minutes} zu früh ab ${stop}`,
 	useCurrentTime: 'Aktuelle Uhrzeit verwenden',
 	searchAgain: 'Erneut suchen',
 	notUpdatedSince: (time) => `Nicht aktualisiert seit ${time}`,

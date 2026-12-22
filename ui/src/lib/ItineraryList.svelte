@@ -22,6 +22,7 @@
 	import { t } from '$lib/i18n/translation';
 	import DirectConnection from '$lib/DirectConnection.svelte';
 	import VehicleSignalBadge from '$lib/VehicleSignalBadge.svelte';
+	import LegDelayBadge from '$lib/LegDelayBadge.svelte';
 	import type { RequestResult } from '@hey-api/client-fetch';
 	import { journeySearchTimeout, timeoutSignal } from '$lib/timeoutSignal';
 
@@ -70,6 +71,9 @@
 			{formatDurationSec(l.duration)}
 		{/if}
 		<VehicleSignalBadge position={l.vehiclePosition} />
+		{#if isTransitLeg(l)}
+			<LegDelayBadge leg={l} />
+		{/if}
 	</div>
 {/snippet}
 
@@ -186,7 +190,9 @@
 										</div>
 									</div>
 									<Separator class="my-2" />
-									<div class="mt-4 flex flex-wrap gap-x-3 gap-y-3">
+									<!-- The rows are far enough apart that the offset below one badge and the
+									live marker above the badge under it cannot touch. -->
+									<div class="mt-4 flex flex-wrap gap-x-3 gap-y-[1.125rem]">
 										{#each it.legs.filter((l, i) => (i == 0 && l.duration > 1) || (i == it.legs.length - 1 && l.duration > 1) || l.displayName || l.mode != 'WALK') as l, i (i)}
 											{@render legSummary(l)}
 										{/each}

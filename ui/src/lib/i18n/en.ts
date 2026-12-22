@@ -9,6 +9,8 @@ const translations: Translations = {
 	refreshItinerary: 'Refresh journey',
 	changedJourneyNotUpdated: 'A journey with a changed leg is not updated',
 	scheduledTime: 'Scheduled',
+	lateAt: (minutes, stop) => `${minutes} late at ${stop}`,
+	earlyAt: (minutes, stop) => `${minutes} early at ${stop}`,
 	useCurrentTime: 'Use the current time',
 	searchAgain: 'Search again',
 	notUpdatedSince: (time) => `Not updated since ${time}`,

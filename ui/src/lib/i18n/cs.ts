@@ -9,6 +9,8 @@ const translations: Translations = {
 	refreshItinerary: 'Obnovit cestu',
 	changedJourneyNotUpdated: 'Cesta se změněným úsekem se neobnovuje',
 	scheduledTime: 'Podle jízdního řádu',
+	lateAt: (minutes, stop) => `Zpoždění ${minutes} v zastávce ${stop}`,
+	earlyAt: (minutes, stop) => `${minutes} před časem v zastávce ${stop}`,
 	useCurrentTime: 'Použít aktuální čas',
 	searchAgain: 'Hledat znovu',
 	notUpdatedSince: (time) => `Neaktualizováno od ${time}`,

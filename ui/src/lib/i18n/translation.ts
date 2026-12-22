@@ -16,6 +16,10 @@ export type Translations = {
 	changedJourneyNotUpdated: string;
 	// Read out before a timetable time that a live time has replaced.
 	scheduledTime: string;
+	// Read out with a leg's real-time offset where it is boarded, such as
+	// "29 minutes late at Museum". The minutes come with their unit.
+	lateAt: (minutes: string, stop: string) => string;
+	earlyAt: (minutes: string, stop: string) => string;
 	// Returns a time field to following the clock.
 	useCurrentTime: string;
 	// Beside a time field that follows the clock: searches again from now.

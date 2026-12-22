@@ -23,6 +23,13 @@ const offsetWithUnit = new Intl.NumberFormat(language, {
 });
 export const formatOffsetWithUnit = (minutes: number): string => offsetWithUnit.format(minutes);
 
+const minutesWithUnit = new Intl.NumberFormat(language, {
+	style: 'unit',
+	unit: 'minute',
+	unitDisplay: 'long'
+});
+export const formatMinutesWithUnit = (minutes: number): string => minutesWithUnit.format(minutes);
+
 const timeFormatter = dateTimeFormatter(language, {
 	hour: 'numeric',
 	minute: 'numeric',
