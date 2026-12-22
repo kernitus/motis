@@ -187,12 +187,21 @@ applied_gtfsrt apply_gtfsrt(data const& d,
   if (ep.filter_) {
     counts = ep.filter_->remove(message);
   }
-  auto const stats = n::rt::gtfsrt_update_msg(*d.tt_, rtt, ep.src_, ep.tag_,
-                                              message, false, ep.feed_id_);
-  if (!stats.parser_error_ && !stats.no_header_) {
-    positions.apply(ep.src_, ep.feed_id_, message, now);
+  // A dumped body can come from a native feed.
+  using protocol = config::timetable::dataset::rt::protocol;
+  auto const is_gtfsrt =
+      ep.ep_.protocol_ == protocol::gtfsrt || ep.ep_.protocol_ == protocol::nta;
+  positions.apply(ep.src_, ep.feed_id_, message, now, is_gtfsrt);
+  if (auto const n_replaced = positions.replace_contradicted_predictions(
+          *d.tt_, ep.feed_id_, message, now);
+      n_replaced != 0U) {
+    n::log(n::log_lvl::info, "motis.rt",
+           "rt feed {}: vehicle positions replaced {} contradicted predictions",
+           feed_log_name(ep.tag_, ep.ep_.url_), n_replaced);
   }
-  return {stats, counts};
+  return {n::rt::gtfsrt_update_msg(*d.tt_, rtt, ep.src_, ep.tag_, message,
+                                   false, ep.feed_id_),
+          counts};
 }
 
 // Applies the dumped rt bodies (dump_rt/) of all endpoints synchronously.
